@@ -22,7 +22,8 @@ The rules both languages share, including when a change must land in Python and 
 | `crates/open-diagram/src/theme.rs` | `Theme`, `Status`, `shade` |
 | `crates/open-diagram/src/blocks.rs` | `Block`, `Panel`, `Tile`, `Tiles`, `Resource`, `Card`, `Graph`, `Note`, `Row`, `Text` |
 | `crates/open-diagram/src/diagram.rs` | Placement, links, groups, enclosures, routing, checks, `render`, `save` |
-| `crates/open-diagram/src/describe.rs` | Plain-text description, also the SVG `<desc>` |
+| `crates/open-diagram/src/describe.rs` | Plain-text description, also the SVG `<desc>`; `details` and `states` for the interactive page |
+| `crates/open-diagram/src/page.rs`, `crates/open-diagram/page.html` | The interactive page. `page.html` is a copy of `src/open_diagram/page.html`, kept equal by a test |
 | `crates/open-diagram/src/spec.rs` | JSON. `SpecError` names the place |
 | `crates/open-diagram/src/mermaid.rs` | Mermaid flowchart subset |
 | `crates/open-diagram/src/catalog.rs` | Templates and icon lookup. Bytes are embedded for `cargo install` |

@@ -55,6 +55,18 @@ The key at the top lists only the statuses and line kinds the picture uses.
 
 ![How open-diagram turns a script into a picture, drawn with open-diagram](https://raw.githubusercontent.com/lukendeasy/open-diagram/main/docs/images/how_it_works.png)
 
+## Interactive page
+
+`d.save_html("quickstart")` writes `quickstart.html`, a page that opens in any browser and needs no other files and no network. From the command line, add `--html` to `open-diagram draw`.
+
+- Drag to move the picture. Scroll or pinch to zoom.
+- Point at a box or a line to light up everything it connects to and fade the rest. Lit lines show dashes moving in the direction they run.
+- Click a box to keep it lit and bring it into view. The panel beside the picture lists what the box holds, where its lines go and where they come from.
+- One button per state (Live, Planned and the others the picture uses) fades every box in another state.
+- Keys work too: Tab moves between boxes, Enter keeps one lit, Esc lets go, `+` and `-` zoom, `0` shows the whole picture.
+
+The SVG and PNG do not change. To try it, download [docs/images/systems_map.html](https://github.com/lukendeasy/open-diagram/blob/main/docs/images/systems_map.html) and open it.
+
 ## Examples
 
 Each example is one script in [`examples/`](https://github.com/lukendeasy/open-diagram/tree/main/examples). Run any of them with `python3 examples/<name>.py`.

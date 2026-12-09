@@ -9,6 +9,7 @@ Versions up to 0.6.3 were published from Orrae-Labs/open-diagram-rs as the `open
 - The MCP server reads `OPEN_DIAGRAM_OUT`, `OPEN_DIAGRAM_ICONS` and `OPEN_DIAGRAM_SKILLS`, writes to `./open-diagram` by default, reports its name as `open-diagram`, and offers the skill in `skills/open-diagram`.
 - `serde_json` is now 1.0.157 or later and `serde` 1.0.230. This fixes RUSTSEC-2026-0650, where parsing a deeply nested JSON value could overflow the stack, and RUSTSEC-2026-0649 and RUSTSEC-2026-0659. TJ Challstrom found them in Orrae-Labs/open-diagram-rs PR 21.
 - The tests compare every picture with the root `docs/images`, the same files the Python tests check. A new test fails when a template the crate carries differs from the one in the root `templates/` folder.
+- `Diagram::save_html` and `render_html`, `--html` on `open-diagram draw`, and `html` on the MCP `draw` tool write an interactive page: drag to move, zoom, and point at or click a box or a line to light up what it connects to. It is the same page, byte for byte, as the Python package writes. `render_tagged` returns the SVG it holds.
 
 ## 0.6.3
 

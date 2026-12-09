@@ -41,7 +41,7 @@ The Rust version of the server, `open-diagram-mcp`, has the same tools and optio
 | --- | --- |
 | `format_guide` | A JSON example to copy, every key, Mermaid support, and how to fix each kind of problem |
 | `check` | The layout problems, without writing files, so it can fix and retry quickly |
-| `draw` | Writes the SVG and PNG, and returns the problems, the file paths, the plain-words description and the picture itself |
+| `draw` | Writes the SVG and PNG, and returns the problems, the file paths, the plain-words description and the picture itself. With `html: true` it also writes an interactive page (see [the README](https://github.com/lukendeasy/open-diagram#interactive-page)) |
 | `describe` | What the picture says, in plain words |
 | `template` | The list of templates, or one template as JSON to start from |
 
