@@ -99,7 +99,7 @@ Other blocks: `Card(title, [(name, value), ...], intro=)` for a worked example; 
 
 ## 4. Run it and fix every named problem
 
-Run `open-diagram check FILE` (works for `.json`, `.mmd` and `.py`) or run the script; `save()` writes the files, prints a summary, then raises `LayoutError` listing every problem. Fix them all and run again until it says `0 layout problem(s)`. Use the first row whose words the message contains; the more specific rows come first.
+Run `open-diagram check FILE` (works for `.json`, `.mmd` and `.py`) or run the script; `save()` writes the files, prints a summary, then raises `LayoutError` listing every problem. If the user wants a picture they can zoom and click through, also call `save_html(path)` (or pass `--html` to `open-diagram draw`, or `html: true` to the MCP `draw` tool). Fix them all and run again until it says `0 layout problem(s)`. Use the first row whose words the message contains; the more specific rows come first.
 
 | Message contains | Fix |
 | --- | --- |

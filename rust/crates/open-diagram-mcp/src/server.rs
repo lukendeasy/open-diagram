@@ -24,7 +24,7 @@ const FORMAT_GUIDE: &str = "Read this once before writing an open-diagram diagra
 const TEMPLATE_DESC: &str = "List the open-diagram starter diagrams, or return one named starter as JSON. Use it to start. Use check to validate and draw to write files. An empty name lists the starters.";
 const CHECK_DESC: &str = "Build an open-diagram diagram in memory and list its layout problems, without writing files. A problem list is the answer: fix each named part and call check again until it reports 0. Use describe for the words and draw for the files. format is json, mermaid, or auto.";
 const DESCRIBE_DESC: &str = "Say what an open-diagram diagram contains, in plain words: blocks, states, groups, lines, and the key. It does not check layout and does not write files. Use check for problems and draw for the picture.";
-const DRAW_DESC: &str = "Write an open-diagram SVG and PNG into the output folder. Returns the layout problems, the file paths, a plain-words description, and the picture when picture is true. Call check first until it reports 0. This is the only tool that writes files, and only inside the output folder.";
+const DRAW_DESC: &str = "Write an open-diagram SVG and PNG into the output folder. Returns the layout problems, the file paths, a plain-words description, and the picture when picture is true. With html true it also writes NAME.html, an interactive page: drag to move, zoom, and point at or click a box or a line to light up what it connects to. Call check first until it reports 0. This is the only tool that writes files, and only inside the output folder.";
 
 fn auto_format() -> String {
     "auto".to_owned()
@@ -67,6 +67,9 @@ struct DrawArgs {
     /// Include the PNG in the tool result.
     #[serde(default = "picture_on")]
     picture: bool,
+    /// Also write NAME.html, an interactive page of the diagram.
+    #[serde(default)]
+    html: bool,
 }
 
 /// Stdio MCP server. It draws JSON and Mermaid, and it writes files only inside one output folder.
@@ -238,12 +241,13 @@ impl DiagramServer {
             format,
             name,
             picture,
+            html,
         }): Parameters<DrawArgs>,
     ) -> Result<CallToolResult, McpError> {
         let icons = self.icons.clone();
         let out_dir = self.out_dir.clone();
         let joined = tokio::task::spawn_blocking(move || {
-            work::draw_files(&source, &format, &name, &out_dir, picture, &icons)
+            work::draw_files(&source, &format, &name, &out_dir, picture, html, &icons)
         })
         .await;
         let drawn = match joined {

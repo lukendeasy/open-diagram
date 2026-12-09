@@ -102,6 +102,8 @@ Each of these converts into `Block` with `.into()`. `Panel::section` takes a `Bl
 | `set_statuses(map)` | Sets states by panel title, panel id or tile label |
 | `render()` | Returns a `Report` with the SVG text and the list of problems |
 | `save(path, png, scale, strict)` | Writes `<path>.svg`, and `<path>.png` when `png` is true. With `strict`, it returns `SaveError::Layout` if problems remain, after writing the files |
+| `save_html(path)` | Writes `<path>.html`, the interactive page described in the [README](../README.md#interactive-page), and returns its path |
+| `render_html()` | Returns that page as a `String`. `render_tagged()` returns the SVG it holds, with each block, line and group in a named `<g>` |
 | `describe()` | Returns what the picture says in plain words. The SVG carries the same text in its `<desc>` element |
 
 ### Right-angle lines

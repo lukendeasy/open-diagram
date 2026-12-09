@@ -251,7 +251,7 @@ fn block_text(diagram: &Diagram, block: &Block) -> String {
     }
 }
 
-fn visible_name(node: &Node) -> String {
+pub(crate) fn visible_name(node: &Node) -> String {
     match &node.block {
         Block::Panel(panel) => panel.title.clone(),
         Block::Tile(tile) => tile.label.clone(),
@@ -315,4 +315,86 @@ fn placed(diagram: &Diagram, node: &Node) -> String {
             }
         }
     }
+}
+
+/// The lines the interactive page lists for one block: its step and state, second line, contents and footer.
+pub(crate) fn details(diagram: &Diagram, node: &Node) -> Vec<String> {
+    match &node.block {
+        Block::Panel(panel) => {
+            let mut tags = Vec::new();
+            if let Some(step) = panel.step {
+                tags.push(format!("step {step}"));
+            }
+            if let Some(word) = status_word(diagram, panel.status.as_deref()) {
+                tags.push(word);
+            }
+            let mut lines = Vec::new();
+            if !tags.is_empty() {
+                lines.push(capitalize(&tags.join(", ")));
+            }
+            lines.extend(panel.sub.iter().filter(|sub| !sub.is_empty()).cloned());
+            for block in &panel.body {
+                let parts = if let Block::Row(row) = block {
+                    row.items.iter().collect::<Vec<_>>()
+                } else {
+                    vec![block]
+                };
+                lines.extend(
+                    parts
+                        .into_iter()
+                        .map(|b| block_text(diagram, b))
+                        .filter(|text| !text.is_empty()),
+                );
+            }
+            lines.extend(
+                panel
+                    .footer
+                    .iter()
+                    .filter(|footer| !footer.is_empty())
+                    .map(|footer| footer.replace('\n', " ")),
+            );
+            lines
+        }
+        Block::Tile(tile) => tile
+            .sub
+            .iter()
+            .cloned()
+            .chain(status_word(diagram, tile.status.as_deref()).map(|w| capitalize(&w)))
+            .filter(|text| !text.is_empty())
+            .collect(),
+        Block::Resource(resource) => resource
+            .sub
+            .iter()
+            .filter(|sub| !sub.is_empty())
+            .cloned()
+            .collect(),
+        Block::Card(_)
+        | Block::Graph(_)
+        | Block::Note(_)
+        | Block::Row(_)
+        | Block::Text(_)
+        | Block::Tiles(_) => {
+            let text = block_text(diagram, &node.block);
+            if text.is_empty() {
+                Vec::new()
+            } else {
+                vec![text]
+            }
+        }
+    }
+}
+
+/// The states a block shows, as theme keys in the theme's order. A part with no state counts as live.
+pub(crate) fn states(diagram: &Diagram, block: &Block) -> Vec<String> {
+    let found = block.statuses();
+    diagram
+        .theme
+        .statuses
+        .keys()
+        .filter(|key| {
+            found.contains(*key)
+                || (key.as_str() == "live" && (found.is_empty() || found.contains("")))
+        })
+        .cloned()
+        .collect()
 }

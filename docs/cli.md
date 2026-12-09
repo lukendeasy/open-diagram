@@ -4,6 +4,7 @@ Draw, check and describe diagrams from a terminal or a CI job.
 
 ```bash
 open-diagram draw plan.json       # writes plan.svg and plan.png; exits with 1 if the layout has problems
+open-diagram draw plan.json --html   # also writes plan.html, a page you can drag, zoom and click through
 open-diagram check docs/*.json    # checks without writing files, for scripts and CI
 open-diagram describe plan.json   # prints what the picture says, in plain words
 open-diagram new                  # lists the templates; `open-diagram new azure_web_app` writes one to start from

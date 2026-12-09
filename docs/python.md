@@ -27,7 +27,9 @@ Build a diagram from blocks, place them, and set its colors and sizes with a the
 | `enclosure(label, members, border=, sub=, pad=, fill=, stroke=, style=, tone=)` | A boundary around resources or nested enclosures; `style="panel"` adds the original sloped lid and a filled header; borders are `solid`, `dashed` or `dotted`, independent of deployment state |
 | `link(a, b, kind=, label=, start=, end=, via_x=, via_y=, dash=, routing=)` | An arrow. `kind="planned"` is dotted. `dash` optionally overrides the stroke style. `start="auto"` and `end="auto"` pick the sides that face each other. `via_y` routes it through a lane, for example above everything. `routing` sets curved or right-angle for this line only |
 | `save(path)` | Write the SVG and PNG, print a summary, raise `LayoutError` if there are problems |
-| `render()` | Return the SVG text and a report without writing files |
+| `render()` | Return the SVG text and a report without writing files. `render(tagged=True)` wraps each block, line and group in a named `<g>`, for the interactive page |
+| `save_html(path)` | Write `path.html`, an interactive page: drag, zoom, and point at or click a box or a line to light up what it connects to |
+| `render_html()` | Return that page as text without writing a file |
 | `describe()` | Return what the picture says in plain words |
 | `set_statuses({name: state})` | Set states by panel title, id or tile label, for example from a file |
 

@@ -26,6 +26,9 @@ enum Commands {
         /// Write the SVG only.
         #[arg(long)]
         no_png: bool,
+        /// Also write an interactive page (.html): drag, zoom, and click a box to light up its lines.
+        #[arg(long)]
+        html: bool,
         /// PNG scale (default 2).
         #[arg(long, default_value_t = 2.0)]
         scale: f64,
@@ -126,6 +129,7 @@ fn execute(args: &[String]) -> Result<u8, String> {
             file,
             out,
             no_png,
+            html,
             scale,
             statuses,
             title,
@@ -133,8 +137,11 @@ fn execute(args: &[String]) -> Result<u8, String> {
         } => draw(
             &file,
             out.as_deref(),
-            no_png,
-            scale,
+            Outputs {
+                png: !no_png,
+                html,
+                scale,
+            },
             statuses.as_deref(),
             title.as_deref(),
             &icons,
@@ -147,21 +154,31 @@ fn execute(args: &[String]) -> Result<u8, String> {
     }
 }
 
+/// The files `draw` writes besides the SVG.
+#[derive(Clone, Copy)]
+struct Outputs {
+    png: bool,
+    html: bool,
+    scale: f64,
+}
+
 fn draw(
     file: &str,
     out: Option<&str>,
-    no_png: bool,
-    scale: f64,
+    outputs: Outputs,
     statuses: Option<&str>,
     title: Option<&str>,
     icons: &[String],
 ) -> Result<u8, String> {
-    check_scale(scale)?;
+    check_scale(outputs.scale)?;
     let mut diagram = load(file, statuses, title, icons)?;
     let base = out.map_or_else(|| split_stem(file).to_owned(), str::to_owned);
     let report = diagram
-        .save(&base, !no_png, scale, false)
+        .save(&base, outputs.png, outputs.scale, false)
         .map_err(|err| err.to_string())?;
+    if outputs.html {
+        diagram.save_html(&base).map_err(|err| err.to_string())?;
+    }
     for problem in &report.problems {
         println!("  - {problem}");
     }

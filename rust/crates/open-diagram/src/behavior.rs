@@ -1424,6 +1424,58 @@ fn the_template_catalog_lists_the_files_on_disk() {
 }
 
 #[test]
+fn page_template_matches_the_python_copy() {
+    // The crate carries its own copy of page.html so `cargo package` includes it.
+    let Some(shared) = workspace("src/open_diagram/page.html") else {
+        return;
+    };
+    let shared = std::fs::read_to_string(shared).unwrap_or_else(|err| panic!("{err}"));
+    assert!(
+        crate::page::TEMPLATE == shared,
+        "rust/crates/open-diagram/page.html differs from src/open_diagram/page.html; copy it"
+    );
+}
+
+#[test]
+fn page_names_each_part() {
+    let mut d = Diagram::new("Shop <checkout>");
+    let orders = Panel::new("Orders")
+        .section(Tile::new("Cart").status("planned").into())
+        .subtitle("Takes \"orders\"")
+        .step(2)
+        .status("building")
+        .footer("Owner: shop team");
+    let a = d
+        .add(orders, 0.0, 0.0)
+        .unwrap_or_else(|err| panic!("{err}"));
+    let b = d
+        .right_of(
+            &a,
+            Tile::new("Payments").subtitle("Card and bank"),
+            None,
+            "top",
+            None,
+            None,
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+    d.link(&a, &b, LinkSpec::default().label("pay"))
+        .unwrap_or_else(|err| panic!("{err}"));
+    let page = d.render_html().unwrap_or_else(|err| panic!("{err}"));
+    assert!(!page.contains("<!--od:"));
+    assert!(page.contains("<title>Shop &lt;checkout&gt;</title>"));
+    assert!(page.contains(
+        "aria-label=\"Orders\" data-detail=\"Step 2, being built&#10;Takes &quot;orders&quot;&#10;Cart (planned)&#10;Owner: shop team\""
+    ));
+    assert!(
+        page.contains("data-from=\"od-b1\" data-to=\"od-b2\" data-detail=\"Data flows today\"")
+    );
+    assert!(page.contains("<g class=\"od-label\" data-link=\"od-l1\">"));
+    assert!(page.contains("data-filter=\"planned\" aria-pressed=\"false\">Planned</button>"));
+    let plain = d.render().unwrap_or_else(|err| panic!("{err}")).svg;
+    assert!(!plain.contains("od-"), "the plain SVG carries no tags");
+}
+
+#[test]
 fn bundled_templates_match_the_python_copies() {
     // The crate carries its own copy of the JSON templates so `cargo package` includes them.
     // Inside the repository, each copy must equal the one the Python package ships in templates/.

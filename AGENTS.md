@@ -43,7 +43,8 @@ needs a browser. CI (`.github/workflows/test.yml`) runs the tests on Linux and W
 | `src/open_diagram/theme.py` | `Theme` (colors, statuses, tones, type sizes, spacing, 3D `lid`/`depth`), `Status`, `shade()` |
 | `src/open_diagram/blocks.py` | `Block` base and `Resource`, `Tile`, `Tiles`, `Text`, `Card`, `Note`, `Graph`, `Row`, `Panel`; shared `_panel_frame` for panels and resource containers |
 | `src/open_diagram/diagram.py` | `Diagram`: placement, `link`/`group`, routing, `_check()`, legend and header, `render()`, `save()` |
-| `src/open_diagram/describe.py` | `describe(diagram)`: the plain-text description behind `Diagram.describe()` and the SVG `<desc>` |
+| `src/open_diagram/describe.py` | `describe(diagram)`: the plain-text description behind `Diagram.describe()` and the SVG `<desc>`; `details()` and `states()` for the interactive page |
+| `src/open_diagram/page.py`, `page.html` | The interactive page (`save_html`, `render_html`, `--html`): `page.html` holds the page's layout, style and script, and `page.py` fills in the title, the state buttons and the tagged SVG from `render(tagged=True)` |
 | `src/open_diagram/spec.py` | `from_spec(dict)` / `load_spec(path)`: JSON descriptions; `SpecError` names the place of every mistake |
 | `src/open_diagram/mermaid.py` | `parse()` and `from_mermaid(text)`: Mermaid flowchart subset (listed in the module docstring) and its layered, banded layout |
 | `src/open_diagram/cli.py` | The `open-diagram` command (`draw`, `check`, `describe`, `png`, `new`, `mcp`) and `load(path)` for .json, .mmd and .py |
@@ -76,8 +77,11 @@ The two versions must draw the same bytes from the same input.
 - A change to a picture, a problem message, a JSON key, the Mermaid subset, a command or an MCP tool goes into `src/`
   and `rust/` in the same change. Python-only features stay Python-only: `.py` scripts and the `mcp` command.
 - A crate publishes only files inside its own folder, so `rust/crates/open-diagram/` keeps copies of the fonts, the
-  templates and their icons, and `examples/email_delivery.json`, `release_cycle.json` and `signup_flow.mmd`. The
-  Rust tests fail when an example or template JSON copy differs from the root file. When you change one, copy it.
+  templates and their icons, `examples/email_delivery.json`, `release_cycle.json` and `signup_flow.mmd`, and
+  `src/open_diagram/page.html`. The Rust tests fail when an example, template JSON or `page.html` copy differs from
+  the root file. When you change one, copy it.
+- Both test suites compare the interactive page of `systems_map` with the committed `docs/images/systems_map.html`.
+  Rebuild it with `PYTHONPATH=src python3 examples/systems_map.py` after a change to the page or the tags.
 - A new example picture needs a builder in `examples.rs` and an entry in `examples::pictures()`, as well as the
   Python script.
 
@@ -90,6 +94,9 @@ The two versions must draw the same bytes from the same input.
    and a `Report(svg, width, height, min_text, problems, files)` comes back.
 5. `save(path)` writes the SVG (and PNG), prints a one-line summary, then raises
    `LayoutError(problems, files)` when `strict=True` and problems exist. Files are written before it raises.
+6. `save_html(path)` renders again with `tagged=True`, which wraps each block (`od-block`, with its box, states,
+   name and details), line (`od-link`), line label (`od-label`) and group (`od-group`) in a `<g>`, and writes the
+   page. A plain render writes no tags, so the committed pictures stay the same bytes.
 
 ## Invariants (do not break)
 
@@ -111,7 +118,8 @@ The two versions must draw the same bytes from the same input.
   `columns` layout and explicit sides behave exactly as before, and every committed picture must stay byte-identical
   unless a change is meant to alter it.
 - **Colors come from `Theme`.** Blocks read colors from the theme (derived shades via `shade()` are fine). Do not
-  hard-code hex values in blocks or the diagram code. Header text color is chosen by contrast in
+  hard-code hex values in blocks or the diagram code. The interactive page's own controls take their colors from
+  `page.html`. Header text color is chosen by contrast in
   `Theme.header_colors()`; keep tones usable with either light or dark headers.
 - **Minimum text size.** Nothing is drawn below `theme.min_text` (10 px); `Report.min_text` tracks the smallest.
 - **Python 3.10+** (since 0.6.2, when the MCP toolkit joined the main install). Modules use
