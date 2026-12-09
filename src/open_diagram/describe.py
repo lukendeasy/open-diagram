@@ -78,6 +78,43 @@ def _placed(theme, placed) -> str:
     return f"{placed.name}: {inner}" if inner else placed.name
 
 
+def _capital(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def details(theme, placed) -> List[str]:
+    """The lines the interactive page lists for one block: its step and state, second line, contents and footer."""
+    block = placed.block
+    if isinstance(block, Panel):
+        tags = []
+        if block.step is not None:
+            tags.append(f"step {block.step}")
+        word = _status_word(theme, block.status)
+        if word:
+            tags.append(word)
+        lines = [_capital(", ".join(tags))] if tags else []
+        if block.sub:
+            lines.append(block.sub)
+        parts = [item for b in block.body for item in (b.items if isinstance(b, Row) else [b])]
+        lines += [x for x in (_block(theme, b) for b in parts) if x]
+        if block.footer:
+            lines.append(block.footer.replace("\n", " "))
+        return lines
+    if isinstance(block, Tile):
+        word = _status_word(theme, block.status)
+        return [x for x in (block.sub, _capital(word) if word else None) if x]
+    if isinstance(block, Resource):
+        return [block.sub] if block.sub else []
+    text = _block(theme, block)
+    return [text] if text else []
+
+
+def states(theme, block) -> List[str]:
+    """The states a block shows, as theme keys in the theme's order. A part with no state counts as live."""
+    found = block.statuses()
+    return [k for k in theme.statuses if k in found or (k == "live" and (not found or "" in found))]
+
+
 def describe(diagram) -> str:
     """Return a plain-text description of a Diagram. Blocks are listed left to right, then top to bottom."""
     t = diagram.theme

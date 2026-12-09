@@ -15,6 +15,7 @@ pub(crate) mod mermaid;
 #[cfg(test)]
 mod messages;
 pub(crate) mod num;
+pub(crate) mod page;
 pub(crate) mod render;
 pub(crate) mod spec;
 pub(crate) mod svg;
@@ -66,7 +67,7 @@ mod tests {
     }
 
     fn committed_blob(root: &std::path::Path, name: &str) -> Vec<u8> {
-        let object = format!("HEAD:docs/images/{name}.svg");
+        let object = format!("HEAD:docs/images/{name}");
         let output = std::process::Command::new("git")
             .arg("-C")
             .arg(root)
@@ -96,7 +97,7 @@ mod tests {
                 .render()
                 .unwrap_or_else(|err| panic!("{name}: {err}"));
             assert!(report.problems.is_empty(), "{name}: {:?}", report.problems);
-            let committed = committed_blob(&root, name);
+            let committed = committed_blob(&root, &format!("{name}.svg"));
             let got = report.svg.into_bytes();
             if got != committed {
                 let n = got.len().min(committed.len());
@@ -124,6 +125,22 @@ mod tests {
             "every committed picture has to be in this comparison"
         );
         assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+    }
+
+    #[test]
+    fn committed_page_matches_byte_for_byte() {
+        // The interactive page of one example, so the two versions keep writing the same page.
+        let Some(root) = oracle_root() else {
+            return;
+        };
+        let mut diagram = super::examples::systems_map().unwrap_or_else(|err| panic!("{err}"));
+        let page = diagram.render_html().unwrap_or_else(|err| panic!("{err}"));
+        let committed = String::from_utf8(committed_blob(&root, "systems_map.html"))
+            .unwrap_or_else(|err| panic!("{err}"));
+        assert!(
+            page == committed,
+            "systems_map.html differs from the committed page"
+        );
     }
 
     #[test]

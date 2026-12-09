@@ -180,8 +180,10 @@ def template_text(name: str = "") -> str:
     return catalog.read(name)
 
 
-def draw_files(source: str, fmt: str, name: str, out_dir: str, png: bool = True, icons=None) -> dict:
-    """Build the diagram, write NAME.svg (and NAME.png) inside out_dir, and return what an agent needs to see."""
+def draw_files(source: str, fmt: str, name: str, out_dir: str, png: bool = True, icons=None,
+               html: bool = False) -> dict:
+    """Build the diagram, write NAME.svg (and NAME.png, and with html NAME.html) inside out_dir, and return what an
+    agent needs to see."""
     with contextlib.redirect_stdout(sys.stderr):         # stdout carries the MCP conversation; never print there
         d = build(source, fmt, icons)
         svg, report = d.render()
@@ -196,6 +198,10 @@ def draw_files(source: str, fmt: str, name: str, out_dir: str, png: bool = True,
             if error is None:
                 png_path = base + ".png"
                 files.append(png_path)
+        if html:
+            with open(base + ".html", "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(d.render_html())
+            files.append(base + ".html")
     text = [problems_text(report), "", "Files:"] + [f"- {f}" for f in files]
     if error:
         text.append(f"PNG skipped: {error}. The SVG is written.")
@@ -257,12 +263,15 @@ def create_server(out_dir: str, icons=None):
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False),
                  structured_output=False)
-    def draw(source: str, format: str = "auto", name: str = "diagram", picture: bool = True) -> list:
+    def draw(source: str, format: str = "auto", name: str = "diagram", picture: bool = True,
+             html: bool = False) -> list:
         """Draw a diagram from JSON or Mermaid text. Writes NAME.svg and NAME.png into the output folder and returns
         the layout problems, the file paths, a plain-words description and (with picture=true) the picture itself.
-        Look at the picture before answering, and fix any problem it reports."""
+        With html=true it also writes NAME.html, an interactive page: drag to move, zoom, and point at or click a box
+        or a line to light up what it connects to. Look at the picture before answering, and fix any problem it
+        reports."""
         try:
-            result = draw_files(source, format, name, out_dir, png=True, icons=icons)
+            result = draw_files(source, format, name, out_dir, png=True, icons=icons, html=html)
         except ValueError as e:
             fail(e)
         content = [result["text"]]

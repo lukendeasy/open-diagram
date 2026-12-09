@@ -12,7 +12,7 @@ use crate::describe;
 use crate::error::{DiagramError, SaveError};
 use crate::font::{cap_height, text_width};
 use crate::num::{count, fmt, mul, py_fixed0, py_g, py_repr, trunc, whole};
-use crate::svg::{Canvas, Letter, Paint};
+use crate::svg::{Canvas, Letter, Paint, attr_text};
 use crate::theme::Theme;
 
 const ARROW: f64 = 7.0;
@@ -961,11 +961,59 @@ impl Diagram {
     /// # Errors
     /// Returns an error when the diagram has no blocks or a color cannot be read.
     pub fn render(&mut self) -> Result<Report, DiagramError> {
+        self.render_with(false)
+    }
+
+    /// Like `render`, but each block, line and group sits in a named `<g>`, for the interactive page.
+    ///
+    /// # Errors
+    /// Returns an error when the diagram has no blocks or a color cannot be read.
+    pub fn render_tagged(&mut self) -> Result<Report, DiagramError> {
+        self.render_with(true)
+    }
+
+    fn render_with(&mut self, tagged: bool) -> Result<Report, DiagramError> {
         let own = self.theme.clone();
         self.theme = self.drawing_theme()?;
-        let result = self.render_inner();
+        let result = self.render_inner(tagged);
         self.theme = own;
         result
+    }
+
+    /// The diagram as one self-contained web page: drag to move, scroll or pinch to zoom, and point at or click
+    /// a box or a line to light up what it connects to. The page needs no other files and no network.
+    ///
+    /// # Errors
+    /// Returns an error when the diagram has no blocks or a color cannot be read.
+    pub fn render_html(&mut self) -> Result<String, DiagramError> {
+        let report = self.render_tagged()?;
+        Ok(crate::page::page(self, &report.svg))
+    }
+
+    /// Write `path`.html (see `render_html`), print where it went, and return its path.
+    ///
+    /// # Errors
+    /// Returns a diagram error when the picture cannot be drawn and an I/O error when the file cannot be written.
+    pub fn save_html(&mut self, path: &str) -> Result<String, SaveError> {
+        let base = path
+            .len()
+            .checked_sub(5)
+            .and_then(|cut| path.get(cut..).map(|tail| (cut, tail)))
+            .filter(|(_, tail)| tail.eq_ignore_ascii_case(".html"))
+            .and_then(|(cut, _)| path.get(..cut))
+            .unwrap_or_else(|| strip_picture_suffix(path));
+        let html_path = format!("{base}.html");
+        if let Some(parent) = std::path::Path::new(&html_path).parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent)
+                .map_err(|err| SaveError::Io(format!("{html_path}: {err}")))?;
+        }
+        let page = self.render_html()?;
+        std::fs::write(&html_path, page.as_bytes())
+            .map_err(|err| SaveError::Io(format!("{html_path}: {err}")))?;
+        println!("wrote {html_path}");
+        Ok(html_path)
     }
 
     fn drawing_theme(&self) -> Result<Theme, DiagramError> {
@@ -1009,7 +1057,7 @@ impl Diagram {
         Ok(self.theme.clone())
     }
 
-    fn render_inner(&mut self) -> Result<Report, DiagramError> {
+    fn render_inner(&mut self, tagged: bool) -> Result<Report, DiagramError> {
         if self.nodes.is_empty() {
             return Err(DiagramError::new(
                 "the diagram has no blocks; add some with add(), right_of(), below() or columns()",
@@ -1060,6 +1108,7 @@ impl Diagram {
         let top = margin + head.height + 32.0;
         let height = top + (south - north) + margin;
         let mut canvas = Canvas::new(width.ceil(), height.ceil());
+        canvas.tagged = tagged;
         self.draw_header(&mut canvas, &head)?;
         let dx = if head.centre {
             margin - left + (width - mul(2.0, margin) - (right - left)) / 2.0
@@ -1101,49 +1150,52 @@ impl Diagram {
         canvas.open_group(dx, dy);
         let order = self.group_draw_order();
         for id in &order {
+            canvas.tag("class=\"od-group\"");
             self.draw_group_body(canvas, *id)?;
+            canvas.untag();
         }
         self.draw_routed_links(canvas);
         for id in 0..self.groups.len() {
+            canvas.tag("class=\"od-group\"");
             self.draw_group_title(canvas, id)?;
+            canvas.untag();
         }
-        self.draw_nodes(canvas, problems)?;
+        self.draw_nodes(canvas, problems, (dx, dy))?;
         self.draw_link_labels(canvas);
         canvas.close_group();
         Ok(())
     }
 
     fn draw_routed_links(&self, canvas: &mut Canvas) {
-        let strokes: Vec<_> = self
-            .links
-            .iter()
-            .map(|link| {
-                (
-                    link.kind == "planned",
-                    link_dash(link),
-                    link.d.clone(),
-                    link.tip,
-                    link.direction,
-                )
-            })
-            .collect();
-        for (dotted, dash, d, tip, direction) in strokes {
+        for (index, link) in self.links.iter().enumerate() {
+            if canvas.tagged {
+                let detail = self.theme.link_labels.get(&link.kind).unwrap_or(&link.kind);
+                canvas.tag(&format!(
+                    "class=\"od-link\" id=\"od-l{}\" data-from=\"od-b{}\" data-to=\"od-b{}\" data-detail=\"{}\"",
+                    index + 1,
+                    link.a + 1,
+                    link.b + 1,
+                    attr_text(detail)
+                ));
+            }
+            let dash = link_dash(link);
             canvas.path(
-                &d,
+                &link.d,
                 "none",
                 Some(&self.theme.line),
-                if dotted { 1.6 } else { 1.3 },
+                if link.kind == "planned" { 1.6 } else { 1.3 },
                 dash.as_deref(),
                 None,
             );
             canvas.path(
-                &arrowhead(tip, direction),
+                &arrowhead(link.tip, link.direction),
                 &self.theme.line,
                 None,
                 1.0,
                 None,
                 None,
             );
+            canvas.untag();
         }
     }
 
@@ -1151,6 +1203,7 @@ impl Diagram {
         &self,
         canvas: &mut Canvas,
         problems: &mut Vec<String>,
+        (dx, dy): (f64, f64),
     ) -> Result<(), DiagramError> {
         for index in 0..self.nodes.len() {
             let theme = self.theme.clone();
@@ -1158,6 +1211,18 @@ impl Diagram {
                 continue;
             };
             let placed = node.placed.clone();
+            if canvas.tagged {
+                let box_ = [placed.x + dx, placed.y + dy, placed.w, placed.h]
+                    .map(fmt)
+                    .join(" ");
+                canvas.tag(&format!(
+                    "class=\"od-block\" id=\"od-b{}\" data-box=\"{box_}\" data-states=\"{}\" tabindex=\"0\" role=\"button\" aria-label=\"{}\" data-detail=\"{}\"",
+                    index + 1,
+                    describe::states(self, &node.block).join(" "),
+                    attr_text(&describe::visible_name(node)),
+                    attr_text(&describe::details(self, node).join("\n"))
+                ));
+            }
             let mut sink = |msg: &str| problems.push(msg.to_owned());
             node.block.draw(
                 canvas,
@@ -1165,6 +1230,7 @@ impl Diagram {
                 &theme,
                 &mut sink,
             )?;
+            canvas.untag();
         }
         Ok(())
     }
@@ -1174,6 +1240,10 @@ impl Diagram {
             let Some(label) = self.links.get(index).and_then(|link| link.label.clone()) else {
                 continue;
             };
+            canvas.tag(&format!(
+                "class=\"od-label\" data-link=\"od-l{}\"",
+                index + 1
+            ));
             let (x, y, w, h) = self.label_box(index, None);
             canvas.rect(
                 x,
@@ -1197,6 +1267,7 @@ impl Diagram {
                 "medium",
                 &self.theme.ink,
             );
+            canvas.untag();
         }
     }
 

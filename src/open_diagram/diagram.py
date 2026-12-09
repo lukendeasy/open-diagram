@@ -16,7 +16,8 @@ from typing import Dict, List, Optional, Sequence, Tuple, Union
 from . import render as _render
 from .blocks import Block, BlockLike, Note, Panel, _panel_frame, as_block
 from .fonts import cap_height, fmt, text_width
-from .svg import Canvas
+from .describe import _name, details, states
+from .svg import Canvas, attr_text
 from .theme import Theme
 
 SIDES = {"left": (-1.0, 0.0), "right": (1.0, 0.0), "top": (0.0, -1.0), "bottom": (0.0, 1.0)}
@@ -589,14 +590,34 @@ class Diagram:
 
     # ------------------------------------------------------------------------------------------------ build
 
-    def render(self) -> Tuple[str, Report]:
-        """Build the SVG and run every check. Returns the SVG text and a Report; never raises for layout problems."""
+    def render(self, tagged: bool = False) -> Tuple[str, Report]:
+        """Build the SVG and run every check. Returns the SVG text and a Report; never raises for layout problems.
+
+        tagged: wrap each block, line and group in a named <g> for the interactive page (see render_html()).
+        """
         own = self.theme
         self.theme = self._drawing_theme()
         try:
-            return self._render()
+            return self._render(tagged)
         finally:
             self.theme = own
+
+    def render_html(self) -> str:
+        """The diagram as one self-contained web page: drag to move, scroll or pinch to zoom, and point at or click
+        a box or a line to light up what it connects to. The page needs no other files and no network."""
+        from .page import page
+        svg, _ = self.render(tagged=True)
+        return page(self, svg)
+
+    def save_html(self, path: str) -> str:
+        """Write path.html (see render_html()), print where it went, and return its path."""
+        base = path[:-5] if path.lower().endswith(".html") else (
+            path[:-4] if path.lower().endswith((".svg", ".png")) else path)
+        os.makedirs(os.path.dirname(os.path.abspath(base)), exist_ok=True)
+        with open(base + ".html", "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(self.render_html())
+        print(f"wrote {base}.html")
+        return base + ".html"
 
     def _drawing_theme(self) -> Theme:
         """Yellow should mean one thing. When a panel uses the accent (yellow) header, step numbers switch to the
@@ -612,7 +633,7 @@ class Diagram:
             return replace(t, badge_fill=t.tones.get("dark", "#2B3036"), badge_text=t.header_text_on_dark)
         return t
 
-    def _render(self) -> Tuple[str, Report]:
+    def _render(self, tagged: bool = False) -> Tuple[str, Report]:
         t = self.theme
         if not self.placed:
             raise ValueError("the diagram has no blocks; add some with add(), right_of(), below() or columns()")
@@ -647,13 +668,16 @@ class Diagram:
         width = head["width"]
         top = m + head["height"] + 32
         height = top + (maxy - miny) + m
-        c = Canvas(math.ceil(width), math.ceil(height))
+        c = Canvas(math.ceil(width), math.ceil(height), tagged)
         self._draw_header(c, head)
-        c.open_group(m - minx + (width - 2 * m - (maxx - minx)) / 2 if head["centre"] else m - minx, top - miny)
+        dx = m - minx + (width - 2 * m - (maxx - minx)) / 2 if head["centre"] else m - minx
+        dy = top - miny
+        c.open_group(dx, dy)
         # Parent fills must precede children. Keep the old group order for existing pictures.
         draw_groups = (sorted(self.groups, key=lambda g: g.rect[2] * g.rect[3], reverse=True)
                        if any(g.enclosure for g in self.groups) else self.groups)
         for g in draw_groups:
+            c.tag('class="od-group"')
             x, y, w, h = g.rect
             if g.style == "panel":
                 _panel_frame(c, x, y, w, h, t, t.tone(g.tone),
@@ -664,13 +688,21 @@ class Diagram:
                 c.rect(x, y, w, h, g.fill if g.fill is not None else t.group_fill,
                        g.stroke if g.stroke is not None else t.group_stroke, 1.1, t.radius + 4,
                        None if g.border == "solid" else g.border)
-        for line in self.links:
+            c.untag()
+        number = {id(p): i for i, p in enumerate(self.placed, 1)}
+        for i, line in enumerate(self.links, 1):
+            if tagged:
+                detail = t.link_labels.get(line.kind, line.kind)
+                c.tag(f'class="od-link" id="od-l{i}" data-from="od-b{number[id(line.a)]}" '
+                      f'data-to="od-b{number[id(line.b)]}" data-detail="{attr_text(detail)}"')
             dotted = line.kind == "planned"
             dash = _link_dash(line)
             c.path(line.d, stroke=t.line, width=1.6 if dotted else 1.3, dash=dash)
             c.path(_arrowhead(line.tip, line.direction), fill=t.line)
+            c.untag()
         for g in self.groups:
             # Titles go above the lines, on a backing, so a line passing through reads as passing behind.
+            c.tag('class="od-group"')
             x, y, w, h = g.rect
             if g.style == "panel":
                 tone = t.tone(g.tone)
@@ -683,6 +715,7 @@ class Diagram:
                 if g.sub:
                     c.text(g.sub, x + t.pad, y + 36 + cap_height(t.panel_sub) / 2,
                            t.panel_sub, "regular", sub_color)
+                c.untag()
                 continue
             bx, by, bw, bh = self._group_title_box(g)
             backing = t.paper if g.fill == "none" else (g.fill if g.fill is not None else t.group_fill)
@@ -690,14 +723,23 @@ class Diagram:
             c.text(g.label, x + 14, y + 12 + cap_height(12.5, "semibold"), 12.5, "semibold", t.ink)
             if g.sub:
                 c.text(g.sub, x + 14, y + 12 + t.line_h + cap_height(t.small), t.small, "regular", t.muted)
+            c.untag()
         report = problems.append
-        for p in self.placed:
+        for i, p in enumerate(self.placed, 1):
+            if tagged:
+                box = " ".join(fmt(v) for v in (p.x + dx, p.y + dy, p.w, p.h))
+                c.tag(f'class="od-block" id="od-b{i}" data-box="{box}" data-states="{" ".join(states(t, p.block))}" '
+                      f'tabindex="0" role="button" aria-label="{attr_text(_name(p))}" '
+                      f'data-detail="{attr_text(chr(10).join(details(t, p)))}"')
             p.block.draw(c, p.x, p.y, p.w, p.h, t, report)
-        for line in self.links:
+            c.untag()
+        for i, line in enumerate(self.links, 1):
             if line.label:
+                c.tag(f'class="od-label" data-link="od-l{i}"')
                 x, y, w, h = self._label_box(line)
                 c.rect(x, y, w, h, t.paper, t.line, 0.8, h / 2)
                 c.text_centered(line.label, x + w / 2, y + h / 2, t.small, "medium", t.ink)
+                c.untag()
         c.close_group()
         if c.min_text is not None and c.min_text < t.min_text:
             problems.append(f"smallest text is {c.min_text:g} px; the theme's minimum is {t.min_text:g} px")

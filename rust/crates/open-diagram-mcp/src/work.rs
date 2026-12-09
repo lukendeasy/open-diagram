@@ -101,6 +101,7 @@ pub(crate) fn draw_files(
     name: &str,
     out_dir: &Path,
     picture: bool,
+    html: bool,
     icons: &[PathBuf],
 ) -> Result<Drawn, String> {
     let mut diagram = build_diagram(source, format, icons)?;
@@ -122,6 +123,13 @@ pub(crate) fn draw_files(
     let png_error = svg_to_png(&svg_path, &png_path, report.width, report.height, 2.0, None).err();
     if png_error.is_none() {
         files.push(png_path.clone());
+    }
+    if html {
+        let html_path = out_dir.join(format!("{safe}.html"));
+        let page = diagram.render_html().map_err(|err| err.to_string())?;
+        std::fs::write(&html_path, page.as_bytes())
+            .map_err(|err| format!("{}: {err}", html_path.display()))?;
+        files.push(html_path);
     }
     let mut lines = vec![
         problems_text(&report.problems),
@@ -334,11 +342,16 @@ mod tests {
             "../escape",
             &out,
             false,
+            true,
             &[],
         )
         .unwrap_or_else(|err| panic!("{err}"));
         let svg = out.join("escape.svg");
         assert!(svg.is_file(), "{}", drawn.text);
+        let page = out.join("escape.html");
+        let html = std::fs::read_to_string(&page).unwrap_or_else(|err| panic!("{err}"));
+        assert!(html.contains("class=\"od-block\""));
+        assert!(drawn.text.contains(&format!("- {}", page.display())));
         assert!(drawn.text.contains(&format!("- {}", svg.display())));
         assert!(
             drawn.text.contains("What the picture says:"),

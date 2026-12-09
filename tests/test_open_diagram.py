@@ -544,6 +544,64 @@ class RoutingTests(unittest.TestCase):
             self.assert_right_angles(line)
 
 
+class PageTests(unittest.TestCase):
+    """The interactive page: a tagged SVG inside page.html. Tagging must not change what is drawn."""
+
+    @staticmethod
+    def drawing(svg):
+        import xml.etree.ElementTree as ET
+        root = ET.fromstring(svg)
+        return [(el.tag, dict(el.attrib), el.text) for el in root.iter() if not el.tag.endswith("}g")][1:]
+
+    def test_tagging_changes_nothing_drawn(self):
+        for name in EXAMPLES:
+            with self.subTest(example=name):
+                d = load_example(name).build()
+                plain, _ = d.render()
+                tagged, report = d.render(tagged=True)
+                self.assertNotIn("od-", plain)
+                self.assertEqual(self.drawing(plain), self.drawing(tagged))
+                self.assertEqual(tagged.count('class="od-block"'), len(d.placed))
+                self.assertEqual(tagged.count('class="od-link"'), len(d.links))
+                self.assertEqual(tagged.count('class="od-label"'), sum(1 for line in d.links if line.label))
+                self.assertEqual(report.problems, [])
+
+    def test_systems_map_page_matches_the_committed_file(self):
+        with open(os.path.join(ROOT, "docs", "images", "systems_map.html"), encoding="utf-8", newline="") as fh:
+            self.assertEqual(load_example("systems_map").build().render_html(), fh.read())
+
+    def test_page_names_each_part(self):
+        d = Diagram("Shop <checkout>")
+        a = d.add(Panel("Orders", Tile("Cart", status="planned"), sub="Takes \"orders\"", step=2, status="building",
+                        footer="Owner: shop team"))
+        b = d.right_of(a, Tile("Payments", sub="Card and bank"))
+        d.link(a, b, label="pay")
+        page = d.render_html()
+        self.assertNotIn("<!--od:", page)
+        self.assertIn("<title>Shop &lt;checkout&gt;</title>", page)
+        self.assertIn('aria-label="Orders" data-detail="Step 2, being built&#10;Takes &quot;orders&quot;&#10;'
+                      'Cart (planned)&#10;Owner: shop team"', page)
+        self.assertIn('data-from="od-b1" data-to="od-b2" data-detail="Data flows today"', page)
+        self.assertIn('<g class="od-label" data-link="od-l1">', page)
+        self.assertIn('data-filter="planned" aria-pressed="false">Planned</button>', page)
+        self.assertIn('data-states="live"', page)
+
+    def test_one_state_gets_no_buttons(self):
+        d = Diagram("t")
+        d.add(Tile("Only"))
+        self.assertNotIn("<button type=\"button\" data-filter", d.render_html())
+
+    def test_draw_writes_the_page(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "shop")
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = cli.main(["draw", os.path.join(ROOT, "examples", "release_cycle.json"), "-o", out,
+                                 "--no-png", "--html"])
+            self.assertEqual(code, 0)
+            with open(out + ".html", encoding="utf-8") as fh:
+                self.assertIn('class="od-block"', fh.read())
+
+
 class ExampleTests(unittest.TestCase):
     def test_examples_build_cleanly_and_repeatably(self):
         for name in EXAMPLES:

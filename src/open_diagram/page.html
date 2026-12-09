@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="open-diagram">
+<title><!--od:title--></title>
+<style>
+:root{--ink:#1F2328;--muted:#5E6874;--rule:#D9DDE2;--paper:#FFFFFF;--wash:#F4F5F7;--mark:#FFC83D}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--wash);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+.od-page{display:grid;grid-template-columns:minmax(0,1fr) 300px;grid-template-rows:auto minmax(0,1fr);height:100vh;height:100dvh;background:var(--wash)}
+.od-bar{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;background:var(--paper);border-bottom:1px solid var(--rule)}
+.od-set{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.od-bar button{appearance:none;font:inherit;font-weight:600;line-height:1.3;color:var(--ink);background:var(--paper);border:1px solid #C5CBD2;border-radius:999px;padding:5px 12px;cursor:pointer}
+.od-bar button:hover{background:var(--wash)}
+.od-bar button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#FFFFFF}
+.od-bar button:focus-visible,.od-info button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.od-zoom{min-width:48px;text-align:center;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
+.od-stage{position:relative;overflow:hidden;background:var(--paper);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.od-stage.od-drag{cursor:grabbing}
+.od-stage svg{display:block;width:100%;height:100%}
+.od-info{overflow:auto;padding:16px 18px;background:var(--paper);border-left:1px solid var(--rule)}
+.od-info h1{margin:0 0 8px;font-size:16px;line-height:1.3}
+.od-info h2{margin:16px 0 4px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.od-info p{margin:0 0 10px;color:var(--muted)}
+.od-info ul{margin:0 0 10px;padding-left:18px}
+.od-info li{margin:2px 0}
+.od-info button{appearance:none;font:inherit;color:var(--ink);background:none;border:0;padding:0;text-align:left;cursor:pointer;text-decoration:underline;text-decoration-color:#AEB5BD;text-underline-offset:2px}
+.od-info button:hover{text-decoration-color:var(--ink)}
+.od-info .od-small{font-size:12px}
+.od-block,.od-link,.od-label{cursor:pointer}
+.od-block,.od-link,.od-label,.od-group{transition:opacity .16s ease}
+.od-block:focus{outline:none}
+.od-focus .od-block:not(.od-on),.od-focus .od-link:not(.od-on),.od-focus .od-label:not(.od-on){opacity:.18}
+.od-focus .od-group{opacity:.45}
+.od-filtered .od-out{opacity:.12}
+.od-link>path:first-child{transition:stroke-width .16s ease}
+.od-link.od-on>path:first-child{stroke:var(--ink);stroke-width:2.4px}
+.od-link.od-on>path:nth-child(2){fill:var(--ink)}
+.od-moving .od-link>path:first-child,.od-link.od-on>path:first-child{stroke-dasharray:7 5;animation:od-move .9s linear infinite}
+.od-hit{fill:none;stroke:transparent;stroke-width:14px;stroke-dasharray:none;pointer-events:stroke}
+.od-halo{fill:none;stroke:var(--mark);stroke-width:3px;pointer-events:none;opacity:0;transition:opacity .16s ease}
+.od-halo.od-show{opacity:1}
+@keyframes od-move{from{stroke-dashoffset:24}to{stroke-dashoffset:0}}
+@media (prefers-reduced-motion:reduce){.od-moving .od-link>path:first-child,.od-link.od-on>path:first-child{animation:none}.od-block,.od-link,.od-label,.od-group,.od-halo,.od-link>path:first-child{transition:none}}
+@media (max-width:760px){.od-page{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}.od-info{max-height:36vh;border-left:0;border-top:1px solid var(--rule)}}
+</style>
+</head>
+<body>
+<div class="od-page" id="od-page">
+<header class="od-bar">
+<div class="od-set" role="group" aria-label="Show one state"><!--od:filters--></div>
+<div class="od-set" role="group" aria-label="View">
+<button type="button" id="od-out" aria-label="Zoom out" title="Zoom out (-)">&#8722;</button>
+<output class="od-zoom" id="od-zoom">100%</output>
+<button type="button" id="od-in" aria-label="Zoom in" title="Zoom in (+)">+</button>
+<button type="button" id="od-fit" title="Show the whole picture (0)">Fit</button>
+<button type="button" id="od-motion" aria-pressed="false" title="Move the dashes on every line (M)">Show flow</button>
+<button type="button" id="od-full" aria-pressed="false" title="Full screen (F)">Full screen</button>
+</div>
+</header>
+<main class="od-stage" id="od-stage"><!--od:svg--></main>
+<aside class="od-info" id="od-info" aria-live="polite"></aside>
+</div>
+<script>
+(() => {
+  "use strict";
+  const NS = "http://www.w3.org/2000/svg";
+  const page = document.getElementById("od-page");
+  const stage = document.getElementById("od-stage");
+  const info = document.getElementById("od-info");
+  const zoomText = document.getElementById("od-zoom");
+  const svg = stage.querySelector("svg");
+  if (!svg) return;
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const heading = svg.querySelector(":scope > title");
+  const title = heading ? heading.textContent : document.title;
+
+  // The picture's own size; the page changes only the viewBox, so lines stay sharp at every zoom.
+  const base = svg.viewBox.baseVal;
+  const whole = { x: base.x, y: base.y, w: base.width, h: base.height };
+  svg.removeAttribute("width");
+  svg.removeAttribute("height");
+
+  const blocks = new Map();
+  for (const el of svg.querySelectorAll(".od-block")) blocks.set(el.id, el);
+  const links = new Map();
+  for (const el of svg.querySelectorAll(".od-link")) {
+    const line = el.querySelector("path");
+    if (line) {
+      const hit = line.cloneNode(false);  // a wide, invisible copy, so a thin line is easy to point at
+      hit.setAttribute("class", "od-hit");
+      el.appendChild(hit);
+    }
+    links.set(el.id, { el, from: el.dataset.from, to: el.dataset.to, label: null });
+  }
+  for (const el of svg.querySelectorAll(".od-label")) {
+    const link = links.get(el.dataset.link);
+    if (link) link.label = el;
+  }
+  const halo = document.createElementNS(NS, "rect");
+  halo.setAttribute("class", "od-halo");
+  halo.setAttribute("rx", "10");
+  svg.appendChild(halo);
+
+  const nameOf = (id) => (blocks.has(id) ? blocks.get(id).getAttribute("aria-label") : "");
+  const wordsOf = (link) => {
+    const words = link.label && link.label.querySelector("title");
+    return words ? words.textContent : "";
+  };
+  const boxOf = (id) => {
+    if (blocks.has(id)) {
+      const [x, y, w, h] = blocks.get(id).dataset.box.split(" ").map(Number);
+      return { x, y, w, h };
+    }
+    const link = links.get(id);
+    if (!link) return null;
+    const a = boxOf(link.from);
+    const b = boxOf(link.to);
+    if (!a || !b) return null;
+    const x = Math.min(a.x, b.x);
+    const y = Math.min(a.y, b.y);
+    return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+  };
+
+  // Moving and zooming
+  let view = { ...whole };
+  let motion = 0;
+  const area = () => {
+    const r = stage.getBoundingClientRect();
+    return { left: r.left, top: r.top, w: Math.max(r.width, 1), h: Math.max(r.height, 1) };
+  };
+  const frame = (box, pad) => {
+    const a = area();
+    let w = box.w + 2 * pad;
+    let h = box.h + 2 * pad;
+    if (h / w > a.h / a.w) w = (h * a.w) / a.h;
+    else h = (w * a.h) / a.w;
+    return { x: box.x + box.w / 2 - w / 2, y: box.y + box.h / 2 - h / 2, w, h };
+  };
+  const put = (v) => {
+    view = v;
+    svg.setAttribute("viewBox", `${v.x} ${v.y} ${v.w} ${v.h}`);
+    zoomText.textContent = `${Math.round((area().w / v.w) * 100)}%`;
+  };
+  const go = (target) => {
+    cancelAnimationFrame(motion);
+    if (still.matches) {
+      put(target);
+      return;
+    }
+    const from = { ...view };
+    const start = performance.now();
+    const step = (now) => {
+      const t = Math.min(1, (now - start) / 320);
+      const e = 1 - Math.pow(1 - t, 3);
+      put({
+        x: from.x + (target.x - from.x) * e,
+        y: from.y + (target.y - from.y) * e,
+        w: from.w + (target.w - from.w) * e,
+        h: from.h + (target.h - from.h) * e,
+      });
+      if (t < 1) motion = requestAnimationFrame(step);
+    };
+    motion = requestAnimationFrame(step);
+  };
+  const zoomAt = (factor, cx, cy) => {
+    cancelAnimationFrame(motion);
+    const a = area();
+    const widest = Math.max(frame(whole, 24).w * 1.5, a.w / 4);
+    const w = Math.min(widest, Math.max(a.w / 4, view.w / factor));  // from 400% out to well past the whole picture
+    const k = w / view.w;
+    const px = view.x + ((cx - a.left) / a.w) * view.w;
+    const py = view.y + ((cy - a.top) / a.h) * view.h;
+    put({ x: px - (px - view.x) * k, y: py - (py - view.y) * k, w, h: view.h * k });
+  };
+  const middle = () => {
+    const a = area();
+    return [a.left + a.w / 2, a.top + a.h / 2];
+  };
+  const fit = () => go(frame(whole, 24));
+  const bringIn = (id) => {
+    const box = boxOf(id);
+    if (!box) return;
+    const target = frame(box, Math.max(box.w, box.h) * 0.35 + 40);
+    const closest = area().w / 1.6;  // a click never zooms past 160%
+    if (target.w < closest) {
+      const k = closest / target.w;
+      target.x -= (target.w * (k - 1)) / 2;
+      target.y -= (target.h * (k - 1)) / 2;
+      target.w *= k;
+      target.h *= k;
+    }
+    go(target);
+  };
+  const reveal = (id) => {
+    const box = boxOf(id);
+    if (!box) return;
+    const inside = box.x >= view.x && box.y >= view.y
+      && box.x + box.w <= view.x + view.w && box.y + box.h <= view.y + view.h;
+    if (!inside) go({ ...view, x: box.x + box.w / 2 - view.w / 2, y: box.y + box.h / 2 - view.h / 2 });
+  };
+
+  // Lighting a box or a line, with everything it touches
+  let pinned = null;
+  let pointed = null;
+  let focused = null;
+  const lit = (id) => {
+    const on = new Set();
+    if (!id) return on;
+    on.add(id);
+    if (blocks.has(id)) {
+      for (const [key, link] of links) {
+        if (link.from === id || link.to === id) {
+          on.add(key);
+          on.add(link.from);
+          on.add(link.to);
+        }
+      }
+    } else if (links.has(id)) {
+      on.add(links.get(id).from);
+      on.add(links.get(id).to);
+    }
+    return on;
+  };
+  const make = (tag, text, cls) => {
+    const node = document.createElement(tag);
+    if (text) node.textContent = text;
+    if (cls) node.className = cls;
+    return node;
+  };
+  const jump = (id) => {
+    const button = make("button", nameOf(id));
+    button.type = "button";
+    button.addEventListener("click", () => pin(id, true));
+    return button;
+  };
+  const section = (name, items) => {
+    if (!items.length) return;
+    const list = make("ul");
+    for (const [id, words] of items) {
+      const item = make("li");
+      item.append(jump(id));
+      if (words) item.append(` (${words})`);
+      list.append(item);
+    }
+    info.append(make("h2", name), list);
+  };
+  const tell = (id) => {
+    info.replaceChildren();
+    if (!id) {
+      info.append(
+        make("h1", title),
+        make("p", "Point at a box or a line to light up what it connects to. Click one to keep it lit and bring it into view."),
+        make("p", "Drag to move around. Scroll or pinch to zoom."),
+        make("p", "Keys: Tab moves between boxes, Enter keeps one lit, Esc lets go, + and - zoom, 0 shows the whole picture.", "od-small"),
+      );
+      return;
+    }
+    const node = blocks.has(id) ? blocks.get(id) : links.get(id).el;
+    const lines = (node.dataset.detail || "").split("\n").filter(Boolean);
+    if (blocks.has(id)) {
+      info.append(make("h1", nameOf(id)));
+    } else {
+      const link = links.get(id);
+      info.append(make("h1", `${nameOf(link.from)} → ${nameOf(link.to)}`));
+      const words = wordsOf(link);
+      if (words) lines.unshift(`“${words}”`);
+    }
+    if (lines.length) {
+      const list = make("ul");
+      for (const line of lines) list.append(make("li", line));
+      info.append(list);
+    }
+    if (blocks.has(id)) {
+      const all = [...links.values()];
+      section("Goes to", all.filter((l) => l.from === id).map((l) => [l.to, wordsOf(l)]));
+      section("Comes from", all.filter((l) => l.to === id).map((l) => [l.from, wordsOf(l)]));
+    } else {
+      const link = links.get(id);
+      section("From", [[link.from, ""]]);
+      section("To", [[link.to, ""]]);
+    }
+    if (id === pinned) info.append(make("p", "Esc, or a click on an empty spot, lets go.", "od-small"));
+  };
+  const paint = () => {
+    const id = pointed || focused || pinned;
+    const on = lit(id);
+    stage.classList.toggle("od-focus", Boolean(id));
+    for (const [key, el] of blocks) {
+      el.classList.toggle("od-on", on.has(key));
+      el.setAttribute("aria-pressed", String(key === pinned));
+    }
+    for (const [key, link] of links) {
+      link.el.classList.toggle("od-on", on.has(key));
+      if (link.label) link.label.classList.toggle("od-on", on.has(key));
+    }
+    if (blocks.has(id)) {
+      const box = boxOf(id);
+      halo.setAttribute("x", box.x - 6);
+      halo.setAttribute("y", box.y - 6);
+      halo.setAttribute("width", box.w + 12);
+      halo.setAttribute("height", box.h + 12);
+    }
+    halo.classList.toggle("od-show", blocks.has(id));
+    tell(id);
+  };
+  const pin = (id, zoom) => {
+    pinned = id;
+    pointed = null;
+    try {
+      history.replaceState(null, "", id ? `#${id}` : location.pathname + location.search);
+    } catch (err) {
+      // Some browsers refuse history changes for files opened from disk; the page works without them.
+    }
+    paint();
+    if (id && zoom) bringIn(id);
+  };
+  const owner = (target) => {
+    const node = target && target.closest ? target.closest(".od-block, .od-link, .od-label") : null;
+    if (!node) return null;
+    return node.classList.contains("od-label") ? node.dataset.link : node.id;
+  };
+
+  // Pointer: point, click, drag, pinch
+  const pointers = new Map();
+  let drag = null;
+  let dragged = false;
+  let pinch = 0;
+  const spread = () => {
+    const [a, b] = [...pointers.values()];
+    return Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
+  };
+  stage.addEventListener("pointerover", (e) => {
+    if (drag && drag.moved) return;
+    const id = owner(e.target);
+    if (id !== pointed) {
+      pointed = id;
+      paint();
+    }
+  });
+  stage.addEventListener("pointerleave", () => {
+    if (pointed) {
+      pointed = null;
+      paint();
+    }
+  });
+  stage.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    pointers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pointers.size === 1) {
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, view: { ...view }, moved: false };
+      dragged = false;
+    } else if (pointers.size === 2) {
+      drag = null;
+      pinch = spread();
+    }
+  });
+  stage.addEventListener("pointermove", (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pinch && pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const now = spread();
+      zoomAt(now / pinch, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+      pinch = now;
+      dragged = true;
+      return;
+    }
+    if (!drag || drag.id !== e.pointerId) return;
+    const dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+    if (!drag.moved) {
+      if (Math.hypot(dx, dy) < 4) return;
+      drag.moved = true;
+      dragged = true;
+      stage.classList.add("od-drag");
+      stage.setPointerCapture(e.pointerId);
+      cancelAnimationFrame(motion);
+    }
+    const a = area();
+    put({ ...view, x: drag.view.x - (dx * drag.view.w) / a.w, y: drag.view.y - (dy * drag.view.h) / a.h });
+  });
+  const lift = (e) => {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinch = 0;
+    if (drag && drag.id === e.pointerId) {
+      drag = null;
+      stage.classList.remove("od-drag");
+    }
+  };
+  stage.addEventListener("pointerup", lift);
+  stage.addEventListener("pointercancel", lift);
+  stage.addEventListener("click", (e) => {
+    if (dragged) {
+      dragged = false;
+      return;
+    }
+    const id = owner(e.target);
+    if (!id) {
+      if (pinned) pin(null, false);
+      return;
+    }
+    pin(pinned === id ? null : id, pinned !== id);
+  });
+  stage.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? area().h : 1;
+    zoomAt(Math.exp(-e.deltaY * unit * (e.ctrlKey ? 0.01 : 0.002)), e.clientX, e.clientY);
+  }, { passive: false });
+  stage.addEventListener("scroll", () => {
+    stage.scrollTop = 0;  // focusing a box must not scroll the stage; the view moves instead
+    stage.scrollLeft = 0;
+  });
+
+  // Keyboard
+  stage.addEventListener("focusin", (e) => {
+    focused = owner(e.target);
+    paint();
+    if (focused) reveal(focused);
+  });
+  stage.addEventListener("focusout", () => {
+    focused = null;
+    paint();
+  });
+  stage.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const id = owner(e.target);
+    if (!id) return;
+    e.preventDefault();
+    pin(pinned === id ? null : id, pinned !== id);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target && e.target.closest && e.target.closest("input, textarea, select")) return;
+    const a = area();
+    const nudge = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (nudge) {
+      e.preventDefault();
+      put({ ...view, x: view.x + nudge[0] * view.w * 0.1, y: view.y + nudge[1] * view.h * 0.1 });
+    } else if (e.key === "+" || e.key === "=") zoomAt(1.25, a.left + a.w / 2, a.top + a.h / 2);
+    else if (e.key === "-" || e.key === "_") zoomAt(0.8, a.left + a.w / 2, a.top + a.h / 2);
+    else if (e.key === "0") fit();
+    else if (e.key === "Escape") pin(null, false);
+    else if (e.key === "m" || e.key === "M") moving(!stage.classList.contains("od-moving"));
+    else if (e.key === "f" || e.key === "F") full();
+  });
+
+  // Buttons
+  document.getElementById("od-in").addEventListener("click", () => zoomAt(1.25, ...middle()));
+  document.getElementById("od-out").addEventListener("click", () => zoomAt(0.8, ...middle()));
+  document.getElementById("od-fit").addEventListener("click", fit);
+  const motionButton = document.getElementById("od-motion");
+  const moving = (on) => {
+    stage.classList.toggle("od-moving", on);
+    motionButton.setAttribute("aria-pressed", String(on));
+  };
+  motionButton.addEventListener("click", () => moving(!stage.classList.contains("od-moving")));
+  const fullButton = document.getElementById("od-full");
+  const full = () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else if (page.requestFullscreen) page.requestFullscreen().catch(() => {});
+  };
+  if (!page.requestFullscreen) fullButton.hidden = true;
+  fullButton.addEventListener("click", full);
+  document.addEventListener("fullscreenchange", () => {
+    fullButton.setAttribute("aria-pressed", String(Boolean(document.fullscreenElement)));
+  });
+  const filters = [...document.querySelectorAll("[data-filter]")];
+  for (const button of filters) {
+    button.addEventListener("click", () => {
+      const key = button.dataset.filter;
+      for (const other of filters) other.setAttribute("aria-pressed", String(other === button));
+      stage.classList.toggle("od-filtered", Boolean(key));
+      const out = new Set();
+      for (const [id, el] of blocks) {
+        const keep = !key || (el.dataset.states || "").split(" ").includes(key);
+        el.classList.toggle("od-out", !keep);
+        if (!keep) out.add(id);
+      }
+      for (const link of links.values()) {
+        const gone = out.has(link.from) || out.has(link.to);
+        link.el.classList.toggle("od-out", gone);
+        if (link.label) link.label.classList.toggle("od-out", gone);
+      }
+    });
+  }
+
+  new ResizeObserver(() => {
+    const a = area();
+    const h = (view.w * a.h) / a.w;
+    put({ x: view.x, y: view.y + view.h / 2 - h / 2, w: view.w, h });
+  }).observe(stage);
+  put(frame(whole, 24));
+  const start = decodeURIComponent(location.hash.slice(1));
+  if (blocks.has(start) || links.has(start)) pin(start, true);
+  else paint();
+})();
+</script>
+</body>
+</html>

@@ -27,11 +27,20 @@ def _attrs(**kw) -> str:
     return " ".join(parts)
 
 
+def attr_text(s: str) -> str:
+    """Text made safe for a double-quoted attribute. A line break becomes &#10;, so it survives the XML parser."""
+    return escape(s, {'"': "&quot;", "\n": "&#10;"})
+
+
 class Canvas:
-    def __init__(self, width: float, height: float):
+    """tagged: wrap each block, line, line label and group in a <g> that names it, for the interactive page.
+    A tagged canvas never writes into the plain SVG, so the committed pictures do not change."""
+
+    def __init__(self, width: float, height: float, tagged: bool = False):
         self.width, self.height = width, height
         self.parts: List[str] = []
         self.min_text: Optional[float] = None
+        self.tagged = tagged
 
     def add(self, raw: str) -> None:
         self.parts.append(raw)
@@ -78,10 +87,20 @@ class Canvas:
     def close_group(self) -> None:
         self.add("</g>")
 
+    def tag(self, attrs: str) -> None:
+        """Open a <g> with these attributes, on a tagged canvas only. Close it with untag()."""
+        if self.tagged:
+            self.add(f"<g {attrs}>")
+
+    def untag(self) -> None:
+        if self.tagged:
+            self.add("</g>")
+
     def svg(self, title: Optional[str] = None, background: Optional[str] = "#FFFFFF",
             desc: Optional[str] = None) -> str:
         w, h = fmt(self.width), fmt(self.height)
-        head = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img">']
+        role = "group" if self.tagged else "img"     # on the page, the boxes inside are buttons, not one image
+        head = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="{role}">']
         if title:
             head.append(f"<title>{escape(title)}</title>")
         if desc:

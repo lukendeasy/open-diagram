@@ -73,4 +73,6 @@ def build() -> Diagram:
 
 
 if __name__ == "__main__":
-    build().save(os.path.join(HERE, "..", "docs", "images", "systems_map"))
+    picture = build()
+    picture.save(os.path.join(HERE, "..", "docs", "images", "systems_map"))
+    picture.save_html(os.path.join(HERE, "..", "docs", "images", "systems_map"))   # the interactive page

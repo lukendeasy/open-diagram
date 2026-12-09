@@ -1,6 +1,6 @@
 """The open-diagram command.
 
-    open-diagram draw FILE [-o OUT] [--no-png] [--scale 2] [--statuses FILE]
+    open-diagram draw FILE [-o OUT] [--no-png] [--html] [--scale 2] [--statuses FILE]
     open-diagram check FILE... [--statuses FILE]
     open-diagram describe FILE [--statuses FILE]
     open-diagram png FILE.svg [--scale 2]
@@ -127,6 +127,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("file")
     p.add_argument("-o", "--out", help="output path without extension (default: next to FILE)")
     p.add_argument("--no-png", action="store_true", help="write the SVG only")
+    p.add_argument("--html", action="store_true",
+                   help="also write an interactive page (.html): drag, zoom, and click a box to light up its lines")
     p.add_argument("--scale", type=float, default=2.0, help="PNG scale (default 2)")
     p.add_argument("--statuses", help="JSON file of name -> state, applied before drawing")
     p.add_argument("--title", help="title to use (Mermaid files default to their front-matter title)")
@@ -168,6 +170,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             d = load(a.file, a.statuses, a.title, a.icons)
             out = a.out or os.path.splitext(a.file)[0]
             report = d.save(out, png=not a.no_png, scale=a.scale, strict=False)
+            if a.html:
+                d.save_html(out)
             for problem in report.problems:
                 print(f"  - {problem}")
             return 1 if report.problems else 0

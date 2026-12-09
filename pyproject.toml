@@ -39,5 +39,5 @@ packages = ["open_diagram", "open_diagram.templates"]
 package-dir = {"" = "src", "open_diagram.templates" = "templates"}
 
 [tool.setuptools.package-data]
-open_diagram = ["fonts/*.ttf", "fonts/*.txt"]
+open_diagram = ["fonts/*.ttf", "fonts/*.txt", "page.html"]
 "open_diagram.templates" = ["*.json", "*.mmd", "README.md", "assets/README.md", "assets/*/*"]

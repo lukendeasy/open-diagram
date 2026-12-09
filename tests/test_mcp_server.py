@@ -60,6 +60,14 @@ class HelperTests(unittest.TestCase):
             self.assertIn("0 layout problem(s)", result["text"])
             self.assertIn("What the picture says:", result["text"])
 
+    def test_draw_can_write_the_interactive_page(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = mcp_server.draw_files(EMAIL, "auto", "mail", tmp, png=False, html=True)
+            page = os.path.join(tmp, "mail.html")
+            self.assertIn(page, result["files"])
+            with open(page, encoding="utf-8") as fh:
+                self.assertIn('class="od-block"', fh.read())
+
     def test_bad_input_names_the_place(self):
         with self.assertRaises(ValueError) as caught:
             mcp_server.build('{"title": "t", "columns": [[{"title": "A", "tiles": [{"label": "x", "colour": 1}]}]]}')

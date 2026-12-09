@@ -11,6 +11,9 @@ pub struct Canvas {
     pub height: f64,
     parts: Vec<String>,
     pub min_text: Option<f64>,
+    /// Wrap each block, line, line label and group in a `<g>` that names it, for the interactive page.
+    /// A plain canvas writes none of them, so the committed pictures do not change.
+    pub tagged: bool,
 }
 
 impl Canvas {
@@ -20,6 +23,7 @@ impl Canvas {
             height,
             parts: Vec::new(),
             min_text: None,
+            tagged: false,
         }
     }
 
@@ -182,11 +186,26 @@ impl Canvas {
         self.add("</g>");
     }
 
+    /// Open a `<g>` with these attributes, on a tagged canvas only. Close it with `untag`.
+    pub fn tag(&mut self, attrs: &str) {
+        if self.tagged {
+            self.add(format!("<g {attrs}>"));
+        }
+    }
+
+    pub fn untag(&mut self) {
+        if self.tagged {
+            self.add("</g>");
+        }
+    }
+
     pub fn svg(&self, title: Option<&str>, background: Option<&str>, desc: Option<&str>) -> String {
         let w = fmt(self.width);
         let h = fmt(self.height);
+        // On the page, the boxes inside are buttons, not one image.
+        let role = if self.tagged { "group" } else { "img" };
         let mut head = vec![format!(
-            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {w} {h}\" width=\"{w}\" height=\"{h}\" role=\"img\">"
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {w} {h}\" width=\"{w}\" height=\"{h}\" role=\"{role}\">"
         )];
         if let Some(title) = title {
             head.push(format!("<title>{}</title>", xml_escape(title)));
@@ -261,6 +280,13 @@ pub(crate) fn xml_escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
+}
+
+/// Text made safe for a double-quoted attribute. A line break becomes `&#10;`, so it survives the XML parser.
+pub(crate) fn attr_text(text: &str) -> String {
+    xml_escape(text)
+        .replace('"', "&quot;")
+        .replace('\n', "&#10;")
 }
 
 fn attr(key: &str, value: &str) -> String {
