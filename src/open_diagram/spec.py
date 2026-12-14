@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from . import catalog
 from .blocks import Card, Graph, Note, Panel, Resource, Row, Text, Tile, Tiles
 from .diagram import ROUTINGS, Diagram
+from .fonts import text_width
 from .theme import Status, Theme
 
 
@@ -28,10 +29,10 @@ class SpecError(ValueError):
     """A problem in a diagram description, naming where it is."""
 
 
-TOP_KEYS = {"title", "subtitle", "tag", "note", "steps", "steps_label", "legend", "theme", "columns", "panels", "ring",
-            "center", "gap", "row_gap", "valign", "start_angle", "groups", "links", "statuses", "resources",
+TOP_KEYS = {"title", "subtitle", "tag", "note", "steps", "steps_label", "legend", "theme", "columns", "rows", "panels", "ring",
+            "center", "gap", "row_gap", "col_gap", "valign", "start_angle", "groups", "links", "statuses", "resources",
             "enclosures", "routing"}
-LAYOUTS = ("columns", "panels", "ring")
+LAYOUTS = ("columns", "rows", "panels", "ring")
 PANEL_KEYS = {"id", "title", "sub", "status", "step", "footer", "tone", "width", "tiles", "cols", "label", "sections",
               "x", "y"}
 TILE_KEYS = {"label", "sub", "status", "icon"}
@@ -213,7 +214,7 @@ def from_spec(spec: Dict[str, Any], icons: Optional[Sequence[str]] = None) -> Di
         raise SpecError(f"resources: each resource is placed with x and y, so they work alone or with the 'panels' "
                         f"layout, not with '{chosen[0]}'")
     if len(chosen) > 1 or (not chosen and "resources" not in spec):
-        raise SpecError("diagram: give exactly one layout: 'columns' (left to right), 'panels' (each with x and y) "
+        raise SpecError("diagram: give exactly one layout: 'columns' (left to right), 'rows' (top to bottom), 'panels' (each with x and y) "
                         "or 'ring' (around a circle); cloud resources use 'resources', each with x and y"
                         + (f"; got {', '.join(chosen)}" if chosen else ""))
     layout = chosen[0] if chosen else "resources"
@@ -224,8 +225,7 @@ def from_spec(spec: Dict[str, Any], icons: Optional[Sequence[str]] = None) -> Di
         note = Note(n["title"], *n.get("lines", []))
     routing = spec.get("routing", "curved")
     if routing not in ROUTINGS:
-        raise SpecError(f"routing: use 'curved' or 'orthogonal' (straight runs that meet at right angles), "
-                        f"not {routing!r}")
+        raise SpecError(f"routing: use 'curved', 'orthogonal' or 'avoid', not {routing!r}")
     d = Diagram(spec["title"], subtitle=spec.get("subtitle"), tag=spec.get("tag"), note=note,
                 theme=theme_from_spec(spec.get("theme")), legend=spec.get("legend", True),
                 steps=[tuple(s) for s in spec.get("steps", [])], steps_label=spec.get("steps_label", "Steps"),
@@ -243,11 +243,24 @@ def from_spec(spec: Dict[str, Any], icons: Optional[Sequence[str]] = None) -> Di
         items = spec[layout]
         if not isinstance(items, list) or not items:
             raise SpecError(f"{layout}: expected a non-empty list")
-    if layout == "columns":
-        panels = [[plain(p, f"columns[{i}][{j}]") for j, p in enumerate(col if isinstance(col, list) else [col])]
-                  for i, col in enumerate(items)]
-        placed = [p for col in d.columns(panels, gap=spec.get("gap"), row_gap=spec.get("row_gap"),
-                                         valign=spec.get("valign", "center")) for p in col]
+    if layout in ("columns", "rows"):
+        panels = []
+        for i, item in enumerate(items):
+            cells = item if isinstance(item, list) else [item]
+            if not cells:
+                raise SpecError(f"{layout}[{i}]: expected at least one panel")
+            panels.append([plain(p, f"{layout}[{i}][{j}]") for j, p in enumerate(cells)])
+        valign = spec.get("valign", "center")
+        if valign not in ("top", "center", "bottom"):
+            raise SpecError("valign: use 'top', 'center' or 'bottom'")
+        for key in ("gap", "col_gap" if layout == "rows" else "row_gap"):
+            if spec.get(key) is not None and (isinstance(spec[key], bool) or not isinstance(spec[key], (float, int))):
+                raise SpecError(f"{key}: expected a number")
+        if layout == "rows":
+            bands = d.rows(panels, gap=spec.get("gap"), col_gap=spec.get("col_gap"), valign=valign)
+        else:
+            bands = d.columns(panels, gap=spec.get("gap"), row_gap=spec.get("row_gap"), valign=valign)
+        placed = [p for band in bands for p in band]
     elif layout == "panels":
         for n, obj in enumerate(items):
             where = f"panels[{n}]"
@@ -316,25 +329,35 @@ def from_spec(spec: Dict[str, Any], icons: Optional[Sequence[str]] = None) -> Di
 
     top = min(p.y for p in placed)
     bottom = max(p.bottom for p in placed)
-    default_sides = ("right", "left") if layout == "columns" else ("auto", "auto")
+    default_sides = ("default", "default") if layout in ("columns", "rows") else ("auto", "auto")
     lanes = {"top": 0, "bottom": 0}
+    outer = {"left": min(p.x for p in placed), "right": max(p.right for p in placed)}
     for n, link in enumerate(spec.get("links", [])):
         where = f"links[{n}]"
         _keys(link, LINK_KEYS, where, ("from", "to"))
         a, b = find(link["from"], f"{where}.from"), find(link["to"], f"{where}.to")
         start, end = link.get("start", default_sides[0]), link.get("end", default_sides[1])
-        via_y = link.get("via_y")
+        via_x, via_y = link.get("via_x"), link.get("via_y")
         lane = link.get("lane")
         if lane is not None:
-            if lane not in lanes:
-                raise SpecError(f"{where}.lane: use 'top' or 'bottom'")
-            k = lanes[lane]
-            lanes[lane] += 1
-            via_y = top - 70 - 30 * k if lane == "top" else bottom + 44 + 30 * k
+            if lane in ("left", "right"):
+                label = link.get("label") or ""
+                if not isinstance(label, str):
+                    raise SpecError(f"{where}.label: expected a string")
+                half = text_width(label, d.theme.small, "medium") / 2 + 7
+                sign = -1 if lane == "left" else 1
+                via_x = outer[lane] + sign * max(44, half + 16)
+                outer[lane] = via_x + sign * half
+            elif lane in ("top", "bottom"):
+                k = lanes[lane]
+                lanes[lane] += 1
+                via_y = top - 70 - 30 * k if lane == "top" else bottom + 44 + 30 * k
+            else:
+                raise SpecError(f"{where}.lane: use 'top', 'bottom', 'left' or 'right'")
             start, end = link.get("start", lane), link.get("end", lane)
         try:
             d.link(a, b, kind=link.get("kind", "flow"), label=link.get("label"), start=start, end=end,
-                   via_x=link.get("via_x"), via_y=via_y, cross_ok=link.get("cross_ok", False), dash=link.get("dash"),
+                   via_x=via_x, via_y=via_y, cross_ok=link.get("cross_ok", False), dash=link.get("dash"),
                    routing=link.get("routing"))
         except (TypeError, ValueError) as e:
             raise SpecError(f"{where}: {e}") from None

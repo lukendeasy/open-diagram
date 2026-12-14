@@ -21,6 +21,7 @@ const CORNER: f64 = 10.0;
 const TRACK: f64 = 12.0;
 
 pub(crate) type Point = (f64, f64);
+type Rect = (f64, f64, f64, f64);
 
 #[derive(Clone, Copy)]
 struct LinkShape<'a> {
@@ -99,8 +100,8 @@ impl Default for LinkSpec {
         Self {
             kind: "flow".to_owned(),
             label: None,
-            start: "right".to_owned(),
-            end: "left".to_owned(),
+            start: "default".to_owned(),
+            end: "default".to_owned(),
             via_x: None,
             via_y: None,
             cross_ok: false,
@@ -151,7 +152,7 @@ impl LinkSpec {
         self.dash = Some(dash.into());
         self
     }
-    /// `curved` or `orthogonal` for this line. `None` uses the diagram setting.
+    /// `curved`, `orthogonal` or `avoid` for this line. `None` uses the diagram setting.
     #[must_use]
     pub fn routing(mut self, routing: impl Into<String>) -> Self {
         self.routing = Some(routing.into());
@@ -272,6 +273,7 @@ pub struct Diagram {
     pub steps_label: String,
     pub(crate) routing: String,
     pub(crate) nodes: Vec<Node>,
+    rows: IndexMap<usize, usize>,
     pub(crate) links: Vec<Link>,
     pub(crate) groups: Vec<Group>,
     early: Vec<String>,
@@ -291,6 +293,7 @@ impl Diagram {
             steps_label: "Steps".to_owned(),
             routing: "curved".to_owned(),
             nodes: Vec::new(),
+            rows: IndexMap::new(),
             links: Vec::new(),
             groups: Vec::new(),
             early: Vec::new(),
@@ -329,15 +332,15 @@ impl Diagram {
         self
     }
 
-    /// Draw every self-routed line as horizontal and vertical runs when `routing` is `orthogonal`.
+    /// Use `orthogonal` for right angles or `avoid` to also try lanes around intervening blocks.
     ///
     /// # Errors
-    /// Returns an error when `routing` is not `curved` or `orthogonal`.
+    /// Returns an error when `routing` is not `curved`, `orthogonal` or `avoid`.
     pub fn routing(mut self, routing: impl Into<String>) -> Result<Self, DiagramError> {
         let routing = routing.into();
-        if !matches!(routing.as_str(), "curved" | "orthogonal") {
+        if !matches!(routing.as_str(), "curved" | "orthogonal" | "avoid") {
             return Err(DiagramError::new(format!(
-                "unknown routing {}; use curved or orthogonal",
+                "unknown routing {}; use curved, orthogonal or avoid",
                 py_repr(&routing)
             )));
         }
@@ -345,7 +348,7 @@ impl Diagram {
         Ok(self)
     }
 
-    /// The routing set with [`Diagram::routing`]: `curved` or `orthogonal`.
+    /// The routing set with [`Diagram::routing`]: `curved`, `orthogonal` or `avoid`.
     #[must_use]
     pub fn routing_style(&self) -> &str {
         &self.routing
@@ -567,6 +570,90 @@ impl Diagram {
         Ok(out)
     }
 
+    /// Place centered rows from top to bottom. `gap` separates rows and `col_gap` separates neighbors.
+    /// Links between rows use the top and bottom sides by default.
+    ///
+    /// # Errors
+    /// Returns an error for empty rows, unknown alignment or a block that cannot be measured.
+    pub fn rows(
+        &mut self,
+        rows: Vec<Vec<Block>>,
+        origin: Point,
+        gap: Option<f64>,
+        col_gap: Option<f64>,
+        valign: &str,
+    ) -> Result<Vec<Vec<Placed>>, DiagramError> {
+        if rows.is_empty() || rows.iter().any(Vec::is_empty) {
+            return Err(DiagramError::new(
+                "rows() needs at least one row and at least one block per row",
+            ));
+        }
+        let align = match valign {
+            "top" => 0.0,
+            "center" => 0.5,
+            "bottom" => 1.0,
+            _ => return Err(DiagramError::new("valign: use 'top', 'center' or 'bottom'")),
+        };
+        let gap = gap.unwrap_or(self.theme.col_gap);
+        let col_gap = col_gap.unwrap_or(self.theme.col_gap);
+        // Rows with the same number of blocks share column edges. A single hub stays centered.
+        let mut columns = IndexMap::new();
+        let mut measured = Vec::new();
+        for row in rows {
+            let widths = columns
+                .entry(row.len())
+                .or_insert_with(|| vec![0.0_f64; row.len()]);
+            let mut items = Vec::new();
+            let mut height = 0.0_f64;
+            for (block, width) in row.into_iter().zip(widths) {
+                let (w, h) = block.measure(&self.theme)?;
+                *width = width.max(w);
+                height = height.max(h);
+                items.push((block, h));
+            }
+            measured.push((items, height));
+        }
+        let span =
+            |widths: &Vec<f64>| widths.iter().sum::<f64>() + mul(col_gap, count(widths.len() - 1));
+        let widest = columns.values().map(span).fold(0.0, f64::max);
+        let mut out = Vec::new();
+        let mut y = origin.1;
+        for (items, height) in measured {
+            let Some(widths) = columns.get(&items.len()) else {
+                continue;
+            };
+            let mut x = origin.0 + (widest - span(widths)) / 2.0;
+            let mut placed = Vec::new();
+            let row_id = self.nodes.len();
+            for ((block, h), &w) in items.into_iter().zip(widths) {
+                let item = self.add_width(block, x, y + mul(align, height - h), Some(w), None)?;
+                self.rows.insert(item.id, row_id);
+                placed.push(item);
+                x += w + col_gap;
+            }
+            out.push(placed);
+            y += height + gap;
+        }
+        Ok(out)
+    }
+
+    fn default_sides(&self, a: &Placed, b: &Placed) -> (&'static str, &'static str) {
+        let (Some(first), Some(second)) = (self.rows.get(&a.id), self.rows.get(&b.id)) else {
+            return ("right", "left");
+        };
+        if first == second {
+            if a.cx() <= b.cx() {
+                ("right", "left")
+            } else {
+                ("left", "right")
+            }
+        } else if a.cy() <= b.cy() {
+            ("bottom", "top")
+        } else {
+            ("top", "bottom")
+        }
+    }
+
     /// # Errors
     /// Returns an error when the ring has fewer than two blocks or a block cannot be measured.
     pub fn ring(
@@ -781,7 +868,14 @@ impl Diagram {
 
     /// # Errors
     /// Returns an error when a side, kind, dash, or route option is not valid.
-    pub fn link(&mut self, a: &Placed, b: &Placed, spec: LinkSpec) -> Result<(), DiagramError> {
+    pub fn link(&mut self, a: &Placed, b: &Placed, mut spec: LinkSpec) -> Result<(), DiagramError> {
+        let (start, end) = self.default_sides(a, b);
+        if spec.start == "default" {
+            start.clone_into(&mut spec.start);
+        }
+        if spec.end == "default" {
+            end.clone_into(&mut spec.end);
+        }
         for side in [&spec.start, &spec.end] {
             if side != "auto" && side_vector(side).is_none() {
                 return Err(DiagramError::new(format!(
@@ -815,10 +909,10 @@ impl Diagram {
             return Err(DiagramError::new("give via_x or via_y, not both"));
         }
         if let Some(routing) = &spec.routing
-            && !matches!(routing.as_str(), "curved" | "orthogonal")
+            && !matches!(routing.as_str(), "curved" | "orthogonal" | "avoid")
         {
             return Err(DiagramError::new(format!(
-                "unknown routing {}; use curved or orthogonal",
+                "unknown routing {}; use curved, orthogonal or avoid",
                 py_repr(routing)
             )));
         }
@@ -1400,7 +1494,13 @@ impl Diagram {
                 .push((i, 1));
         }
         for ((owner, side), mut items) in ends {
-            items.sort_by(|a, b| self.heading(*a, &side).total_cmp(&self.heading(*b, &side)));
+            items.sort_by(|a, b| {
+                let left = self.heading(*a, &side);
+                let right = self.heading(*b, &side);
+                left.0
+                    .total_cmp(&right.0)
+                    .then_with(|| left.1.total_cmp(&right.1))
+            });
             let (lo, hi) = {
                 let Some(node) = self.nodes.get(owner) else {
                     continue;
@@ -1438,21 +1538,45 @@ impl Diagram {
             self.shape(i);
         }
         self.spread();
+        for i in 0..self.links.len() {
+            if self.avoids(i) {
+                self.avoid_blocks(i);
+            }
+        }
         self.place_labels();
     }
 
-    fn heading(&self, item: (usize, usize), side: &str) -> f64 {
-        let (other, via_x, via_y) = {
-            let Some(line) = self.links.get(item.0) else {
-                return 0.0;
-            };
-            let other = if item.1 == 0 { line.b } else { line.a };
-            (other, line.via_x, line.via_y)
+    fn heading(&self, item: (usize, usize), side: &str) -> (f64, f64) {
+        let Some(line) = self.links.get(item.0) else {
+            return (0.0, 0.0);
         };
-        if matches!(side, "left" | "right") {
-            via_y.unwrap_or_else(|| self.nodes.get(other).map_or(0.0, |node| node.placed.cy()))
+        let (owner, other) = if item.1 == 0 {
+            (line.a, line.b)
         } else {
-            via_x.unwrap_or_else(|| self.nodes.get(other).map_or(0.0, |node| node.placed.cx()))
+            (line.b, line.a)
+        };
+        let (Some(owner), Some(other)) = (self.nodes.get(owner), self.nodes.get(other)) else {
+            return (0.0, 0.0);
+        };
+        let (p, q) = (&owner.placed, &other.placed);
+        let (at, center, distance) = if matches!(side, "left" | "right") {
+            (
+                line.via_y.unwrap_or_else(|| q.cy()),
+                p.cy(),
+                (q.cx() - p.cx()).abs(),
+            )
+        } else {
+            (
+                line.via_x.unwrap_or_else(|| q.cx()),
+                p.cx(),
+                (q.cy() - p.cy()).abs(),
+            )
+        };
+        // Aim the longer of two aligned links toward the outside of the fan.
+        if self.avoids(item.0) {
+            (at, if at <= center { -distance } else { distance })
+        } else {
+            (at, 0.0)
         }
     }
 
@@ -1977,7 +2101,35 @@ impl Diagram {
             } else {
                 0.0
             };
-        let width = (content_w + mul(2.0, m)).max(min_w).max(640.0);
+        let mut width = (content_w + mul(2.0, m)).max(min_w);
+        if self.rows.is_empty() {
+            width = width.max(640.0);
+        } else if self.legend {
+            let mut key_w = self
+                .legend_items()
+                .iter()
+                .map(|item| self.item_w(item))
+                .fold(0.0, f64::max);
+            if !self.steps.is_empty() {
+                let steps_w = text_width(&format!("{}:", self.steps_label), t.legend, "semibold")
+                    + 12.0
+                    + self
+                        .steps
+                        .iter()
+                        .map(|(_, label)| 42.0 + text_width(label, t.legend, "regular"))
+                        .sum::<f64>();
+                key_w = key_w.max(steps_w);
+            }
+            width = width.max(
+                mul(2.0, m)
+                    + key_w
+                    + if self.note.is_some() {
+                        48.0 + note_w
+                    } else {
+                        0.0
+                    },
+            );
+        }
         let room = width
             - mul(2.0, m)
             - if self.note.is_some() {
@@ -2240,7 +2392,80 @@ impl Diagram {
             return false;
         };
         let chosen = line.routing.as_deref().unwrap_or(self.routing.as_str());
-        line.via_x.is_none() && line.via_y.is_none() && chosen == "orthogonal"
+        line.via_x.is_none() && line.via_y.is_none() && matches!(chosen, "orthogonal" | "avoid")
+    }
+
+    fn avoids(&self, index: usize) -> bool {
+        self.links.get(index).is_some_and(|line| {
+            line.via_x.is_none()
+                && line.via_y.is_none()
+                && line.routing.as_deref().unwrap_or(&self.routing) == "avoid"
+        })
+    }
+
+    // Try lanes after track spreading and before choosing label positions.
+    fn avoid_blocks(&mut self, index: usize) {
+        let Some(line) = self.links.get(index) else {
+            return;
+        };
+        let (Some(&p0), Some(&p3)) = (line.points.first(), line.points.last()) else {
+            return;
+        };
+        let (Some(from), Some(to)) = (self.nodes.get(line.a), self.nodes.get(line.b)) else {
+            return;
+        };
+        let mut boxes: Vec<_> = self
+            .nodes
+            .iter()
+            .filter(|node| node.placed.id != line.a && node.placed.id != line.b)
+            .map(|node| node.placed.rect())
+            .collect();
+        boxes.extend((0..self.groups.len()).map(|i| self.group_title_box(i)));
+        if !blocked(&line.points, &boxes) {
+            return;
+        }
+        let mut a = outside(&from.placed, p0, &line.start, STUB);
+        let mut b = outside(&to.placed, line.tip, &line.end, STUB);
+        if blocked(&[p0, a], &boxes) {
+            a = shorten(a, &line.start);
+        }
+        if blocked(&[b, p3], &boxes) {
+            b = shorten(b, &line.end);
+        }
+        if blocked(&[p0, a], &boxes) || blocked(&[b, p3], &boxes) {
+            return; // The chosen port itself is obstructed. Preserve the original diagnostics.
+        }
+        boxes.extend([from.placed.rect(), to.placed.rect()]);
+        let mut best = None;
+        let mut cost = (i64::MAX, f64::INFINITY);
+        for [u, v] in lanes(a, b, &boxes) {
+            if blocked(&[a, u, v, b], &boxes) {
+                continue;
+            }
+            let pts = simplify(&[p0, a, u, v, b, p3]);
+            if reverses(&pts) {
+                continue;
+            }
+            let conflicts = self
+                .links
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i != index)
+                .map(|(_, other)| crossings(&pts, &other.points))
+                .sum::<i64>();
+            let length = pts
+                .iter()
+                .zip(pts.iter().skip(1))
+                .map(|(&x, &y)| dist(x, y))
+                .sum::<f64>();
+            if (conflicts, length) < cost {
+                cost = (conflicts, length);
+                best = Some(pts);
+            }
+        }
+        if let Some(pts) = best {
+            self.set_points(index, pts, None);
+        }
     }
 
     fn straighten(&mut self, index: usize) {
@@ -2489,6 +2714,48 @@ fn side_vector(side: &str) -> Option<Point> {
         "bottom" => Some((0.0, 1.0)),
         _ => None,
     }
+}
+
+// Turn halfway across a minimum (16 px) gap if a full stub would hit the next block.
+fn shorten(point: Point, side: &str) -> Point {
+    let (dx, dy) = side_vector(side).unwrap_or_default();
+    (point.0 - mul(dx, STUB / 2.0), point.1 - mul(dy, STUB / 2.0))
+}
+
+// Test whole axis-aligned segments, allowing room for the rounded corners.
+fn blocked(pts: &[Point], boxes: &[Rect]) -> bool {
+    pts.iter().zip(pts.iter().skip(1)).any(|(a, b)| {
+        boxes.iter().any(|&(x, y, w, h)| {
+            a.0.max(b.0) > x - 6.0
+                && a.0.min(b.0) < x + w + 6.0
+                && a.1.max(b.1) > y - 6.0
+                && a.1.min(b.1) < y + h + 6.0
+        })
+    })
+}
+
+fn lanes(a: Point, b: Point, boxes: &[Rect]) -> impl Iterator<Item = [Point; 2]> {
+    let mut xs = Vec::new();
+    let mut ys = Vec::new();
+    for &(x, y, w, h) in boxes {
+        xs.extend([x - TRACK, x + w + TRACK]);
+        ys.extend([y - TRACK, y + h + TRACK]);
+    }
+    // Fixed order breaks ties the same way in both renderers.
+    for coords in [&mut xs, &mut ys] {
+        coords.sort_by(f64::total_cmp);
+        coords.dedup();
+    }
+    ys.into_iter()
+        .map(move |y| [(a.0, y), (b.0, y)])
+        .chain(xs.into_iter().map(move |x| [(x, a.1), (x, b.1)]))
+}
+
+fn reverses(pts: &[Point]) -> bool {
+    pts.windows(3).any(|triple| {
+        let [a, b, c] = triple else { return false };
+        mul(b.0 - a.0, c.0 - b.0) + mul(b.1 - a.1, c.1 - b.1) < 0.0
+    })
 }
 
 fn facing(a: &Placed, b: &Placed) -> String {

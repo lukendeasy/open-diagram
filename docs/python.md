@@ -22,6 +22,7 @@ Build a diagram from blocks, place them, and set its colors and sizes with a the
 | `add(block, x, y)` | Place a block at a position |
 | `right_of(ref, block, align=)` and `below(ref, block, align=)` | Place a block next to another, with the theme's gap |
 | `columns([[...], [...]])` and `stack([...])` | Place columns left to right, each one top to bottom |
+| `rows([[...], [...]], x=, y=, gap=, col_gap=, valign=)` | Place centered rows from top to bottom. Rows with the same number of blocks share column widths |
 | `ring(blocks, center=[...])` | Place blocks around a circle, with optional blocks in the middle; returns both lists |
 | `group(label, members, sub=)` | A shaded, dashed area around some blocks |
 | `enclosure(label, members, border=, sub=, pad=, fill=, stroke=, style=, tone=)` | A boundary around resources or nested enclosures; `style="panel"` adds the original sloped lid and a filled header; borders are `solid`, `dashed` or `dotted`, independent of deployment state |
@@ -33,9 +34,34 @@ Build a diagram from blocks, place them, and set its colors and sizes with a the
 | `describe()` | Return what the picture says in plain words |
 | `set_statuses({name: state})` | Set states by panel title, id or tile label, for example from a file |
 
+## Top-to-bottom diagrams
+
+Put each level in its own list. Use the values returned by `rows()` to connect the panels.
+
+```python
+from open_diagram import Diagram, Panel
+
+d = Diagram("Publish a recording", legend=False)
+(upload,), (audio, cover), (review,) = d.rows([
+    [Panel("Upload", ["Recording", "Artwork"])],
+    [Panel("Process audio", ["Normalize levels"]), Panel("Prepare cover", ["Resize artwork"])],
+    [Panel("Review", ["Listen", "Preview"])],
+])
+for task in (audio, cover):
+    d.link(upload, task)
+    d.link(task, review)
+d.save("recording")
+```
+
+Arrows leave the bottom of a panel and enter the top of the next one. A link back to an earlier row points up. Within a row, arrows run left or right. Explicit `start` and `end` take precedence. For a return path around the left edge, use `d.link(review, upload, start="left", end="left", via_x=-60)`.
+
+`gap` sets the space between rows and `col_gap` sets the space between neighbors. Both default to the theme's column gap (72 px). `valign` lines up blocks of different heights within each row at the `top`, `center` (default), or `bottom`. A narrow stack can use less than the usual 640 px canvas width.
+
 ## Right-angle lines
 
-`Diagram(..., routing="orthogonal")` draws every line as straight runs that meet at right angles, with slightly rounded corners. When two blocks face each other and their sides overlap, the line runs straight across. Lines that would share the same gap each get their own track, 12 px apart, ordered so they cross as little as possible. The layout checks work the same way for both kinds of line.
+`Diagram(..., routing="orthogonal")` draws every line as straight runs that meet at right angles, with slightly rounded corners. When two blocks face each other and their sides overlap, the line runs straight across. Lines that would share the same gap each get their own track, 12 px apart, ordered so they cross as little as possible. The same layout checks apply to every routing style.
+
+When one hub connects to several rows of boxes, try `Diagram("Hosts", routing="avoid")` or set `routing="avoid"` on an individual `link()`. This starts with a right-angle path. If a box or group title blocks it, the router tries a horizontal or vertical lane along the measured edges. It favors fewer line crossings, then shorter paths. An explicit `via_x` or `via_y` takes precedence. If no lane works, the original path remains and the usual checks still report crossings through boxes.
 
 ## Statuses, colors and sizes
 

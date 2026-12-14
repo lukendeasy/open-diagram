@@ -22,11 +22,13 @@ const TOP_KEYS: &[&str] = &[
     "legend",
     "theme",
     "columns",
+    "rows",
     "panels",
     "ring",
     "center",
     "gap",
     "row_gap",
+    "col_gap",
     "valign",
     "start_angle",
     "groups",
@@ -36,7 +38,7 @@ const TOP_KEYS: &[&str] = &[
     "enclosures",
     "routing",
 ];
-const LAYOUTS: &[&str] = &["columns", "panels", "ring"];
+const LAYOUTS: &[&str] = &["columns", "rows", "panels", "ring"];
 const PANEL_KEYS: &[&str] = &[
     "id", "title", "sub", "status", "step", "footer", "tone", "width", "tiles", "cols", "label",
     "sections", "x", "y",
@@ -626,35 +628,53 @@ fn note_from(value: &Value) -> Result<Option<Note>, SpecError> {
     Ok(Some(Note::new(as_str(&map["title"], "note.title")?, lines)))
 }
 
-fn place_columns(
+fn place_grid(
     diagram: &mut Diagram,
+    layout: &str,
     items: &[Value],
     spec: &Map<String, Value>,
     icons: IconFolders<'_>,
 ) -> Result<Vec<Placed>, SpecError> {
-    let mut columns = Vec::new();
-    for (i, col) in items.iter().enumerate() {
-        let cells = col
+    let mut bands = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        let cells = item
             .as_array()
-            .map_or_else(|| std::slice::from_ref(col), Vec::as_slice);
-        let mut column = Vec::new();
-        for (j, panel) in cells.iter().enumerate() {
-            column.push(plain_panel(panel, &format!("columns[{i}][{j}]"), icons)?.into());
+            .map_or_else(|| std::slice::from_ref(item), Vec::as_slice);
+        if cells.is_empty() {
+            return Err(SpecError::new(format!(
+                "{layout}[{i}]: expected at least one panel"
+            )));
         }
-        columns.push(column);
+        let mut band = Vec::new();
+        for (j, panel) in cells.iter().enumerate() {
+            band.push(plain_panel(panel, &format!("{layout}[{i}][{j}]"), icons)?.into());
+        }
+        bands.push(band);
     }
-    let placed = diagram
-        .columns(
-            columns,
+    let valign = spec.get("valign").map_or(Some("center"), Value::as_str);
+    let Some(align @ ("top" | "center" | "bottom")) = valign else {
+        return Err(SpecError::new("valign: use 'top', 'center' or 'bottom'"));
+    };
+    let gap = opt_f64(spec, "gap", "diagram")?;
+    let placed = if layout == "rows" {
+        diagram.rows(
+            bands,
             (0.0, 0.0),
-            opt_f64(spec, "gap", "diagram")?,
+            gap,
+            opt_f64(spec, "col_gap", "diagram")?,
+            align,
+        )
+    } else {
+        diagram.columns(
+            bands,
+            (0.0, 0.0),
+            gap,
             opt_f64(spec, "row_gap", "diagram")?,
-            spec.get("valign")
-                .and_then(Value::as_str)
-                .unwrap_or("center"),
+            align,
             true,
         )
-        .map_err(SpecError::from)?;
+    }
+    .map_err(SpecError::from)?;
     Ok(placed.into_iter().flatten().collect())
 }
 
@@ -804,12 +824,17 @@ fn add_link_list(
         .iter()
         .map(crate::diagram::Placed::bottom)
         .fold(f64::NEG_INFINITY, f64::max);
-    let default_sides = if layout == "columns" {
-        ("right", "left")
+    let default_sides = if matches!(layout, "columns" | "rows") {
+        ("default", "default")
     } else {
         ("auto", "auto")
     };
     let mut lanes = IndexMap::from([("top".to_owned(), 0_i64), ("bottom".to_owned(), 0_i64)]);
+    let mut left = placed.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
+    let mut right = placed
+        .iter()
+        .map(Placed::right)
+        .fold(f64::NEG_INFINITY, f64::max);
     let Some(links) = spec.get("links").and_then(Value::as_array) else {
         return Ok(());
     };
@@ -829,19 +854,37 @@ fn add_link_list(
         )?;
         let mut start = opt_str(map, "start", &spot)?.unwrap_or_else(|| default_sides.0.to_owned());
         let mut end = opt_str(map, "end", &spot)?.unwrap_or_else(|| default_sides.1.to_owned());
+        let label = opt_str(map, "label", &spot)?;
+        let mut via_x = opt_f64(map, "via_x", &spot)?;
         let mut via_y = opt_f64(map, "via_y", &spot)?;
         if let Some(lane) = opt_str(map, "lane", &spot)? {
-            let Some(k) = lanes.get(&lane).copied() else {
-                return Err(SpecError::new(format!(
-                    "{spot}.lane: use 'top' or 'bottom'"
-                )));
-            };
-            lanes.insert(lane.clone(), k + 1);
-            via_y = Some(if lane == "top" {
-                top - 70.0 - mul(30.0, whole(k))
+            if matches!(lane.as_str(), "left" | "right") {
+                let half = crate::text_width(
+                    label.as_deref().unwrap_or_default(),
+                    diagram.theme.small,
+                    "medium",
+                ) / 2.0
+                    + 7.0;
+                let (outer, sign) = if lane == "left" {
+                    (&mut left, -1.0)
+                } else {
+                    (&mut right, 1.0)
+                };
+                let x = *outer + mul(sign, (half + 16.0).max(44.0));
+                via_x = Some(x);
+                *outer = x + mul(sign, half);
+            } else if let Some(k) = lanes.get_mut(&lane) {
+                via_y = Some(if lane == "top" {
+                    top - 70.0 - mul(30.0, whole(*k))
+                } else {
+                    bottom + 44.0 + mul(30.0, whole(*k))
+                });
+                *k += 1;
             } else {
-                bottom + 44.0 + mul(30.0, whole(k))
-            });
+                return Err(SpecError::new(format!(
+                    "{spot}.lane: use 'top', 'bottom', 'left' or 'right'"
+                )));
+            }
             if !map.contains_key("start") {
                 start.clone_from(&lane);
             }
@@ -849,32 +892,20 @@ fn add_link_list(
                 end = lane;
             }
         }
-        let mut spec_link = crate::diagram::LinkSpec::default()
-            .kind(opt_str(map, "kind", &spot)?.unwrap_or_else(|| "flow".to_owned()))
-            .start(start)
-            .end(end);
-        if let Some(label) = opt_str(map, "label", &spot)? {
-            spec_link = spec_link.label(label);
-        }
-        if let Some(via_x) = opt_f64(map, "via_x", &spot)? {
-            spec_link = spec_link.via_x(via_x);
-        }
-        if let Some(via_y) = via_y {
-            spec_link = spec_link.via_y(via_y);
-        }
-        if map
-            .get("cross_ok")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-        {
-            spec_link = spec_link.cross_ok(true);
-        }
-        if let Some(dash) = opt_str(map, "dash", &spot)? {
-            spec_link = spec_link.dash(dash);
-        }
-        if let Some(routing) = opt_str(map, "routing", &spot)? {
-            spec_link = spec_link.routing(routing);
-        }
+        let spec_link = crate::diagram::LinkSpec {
+            kind: opt_str(map, "kind", &spot)?.unwrap_or_else(|| "flow".to_owned()),
+            label,
+            start,
+            end,
+            via_x,
+            via_y,
+            cross_ok: map
+                .get("cross_ok")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            dash: opt_str(map, "dash", &spot)?,
+            routing: opt_str(map, "routing", &spot)?,
+        };
         diagram
             .link(&a, &b, spec_link)
             .map_err(|err: DiagramError| SpecError::new(format!("{spot}: {err}")))?;
@@ -914,7 +945,7 @@ pub fn from_spec_with(spec: &Value, icons: Option<&[PathBuf]>) -> Result<Diagram
         )));
     }
     if chosen.len() != 1 && !(chosen.is_empty() && has_resources) {
-        let mut message = "diagram: give exactly one layout: 'columns' (left to right), 'panels' (each with x and y) or 'ring' (around a circle); cloud resources use 'resources', each with x and y".to_owned();
+        let mut message = "diagram: give exactly one layout: 'columns' (left to right), 'rows' (top to bottom), 'panels' (each with x and y) or 'ring' (around a circle); cloud resources use 'resources', each with x and y".to_owned();
         if !chosen.is_empty() {
             message.push_str("; got ");
             message.push_str(&chosen.join(", "));
@@ -930,9 +961,9 @@ pub fn from_spec_with(spec: &Value, icons: Option<&[PathBuf]>) -> Result<Diagram
         Some(value) => note_from(value)?,
     };
     let routing = opt_str(map, "routing", "diagram")?.unwrap_or_else(|| "curved".to_owned());
-    if !matches!(routing.as_str(), "curved" | "orthogonal") {
+    if !matches!(routing.as_str(), "curved" | "orthogonal" | "avoid") {
         return Err(SpecError::new(format!(
-            "routing: use 'curved' or 'orthogonal' (straight runs that meet at right angles), not {}",
+            "routing: use 'curved', 'orthogonal' or 'avoid', not {}",
             py_repr(&routing)
         )));
     }
@@ -964,7 +995,7 @@ pub fn from_spec_with(spec: &Value, icons: Option<&[PathBuf]>) -> Result<Diagram
             .filter(|items| !items.is_empty())
             .ok_or_else(|| SpecError::new(format!("{layout}: expected a non-empty list")))?;
         match layout {
-            "columns" => place_columns(&mut diagram, items, map, icons)?,
+            "columns" | "rows" => place_grid(&mut diagram, layout, items, map, icons)?,
             "panels" => place_panels(&mut diagram, items, icons)?,
             _ => place_ring(&mut diagram, items, map, icons)?,
         }

@@ -20,6 +20,7 @@ base64.workspace = true
 image = { workspace = true, default-features = false, features = ["png"] }
 indexmap.workspace = true
 regex.workspace = true
-serde_json.workspace = true
+# Keep fractional panel widths identical to Python when parsing generated JSON.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 ttf-parser.workspace = true
 which.workspace = true

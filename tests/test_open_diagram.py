@@ -442,6 +442,85 @@ class CommandTests(unittest.TestCase):
         self.assertIn("open.spotify.com", out)
 
 
+class RowTests(unittest.TestCase):
+    def test_rows_center_measured_panels_and_link_across_wide_branches(self):
+        d = Diagram("Stages")
+        (start,), branches, (end,) = d.rows([
+            [Panel("Start")],
+            [Panel("Left"), Panel("Middle", ["one", "two"]), Panel("Right")],
+            [Panel("End")],
+        ], x=12, y=30, gap=60, col_gap=40)
+        left, mid, right = branches
+        self.assertAlmostEqual(left.x, 12)
+        self.assertAlmostEqual(start.y, 30)
+        self.assertAlmostEqual(start.cx, (left.x + right.right) / 2)
+        self.assertAlmostEqual(mid.x - left.right, 40)
+        self.assertAlmostEqual(mid.cy, left.cy)
+        self.assertAlmostEqual(mid.y - start.bottom, 60)
+        self.assertAlmostEqual(end.y - mid.bottom, 60)
+        for branch in branches:
+            d.link(start, branch)
+            d.link(branch, end)
+        svg, report = d.render()
+        self.assertEqual(report.problems, [])
+        self.assertTrue(all((l.start, l.end) == ("bottom", "top") for l in d.links))
+        self.assertEqual(svg, d.render()[0])
+
+    def test_row_links_respect_order_and_explicit_sides(self):
+        d = Diagram("Branches")
+        (a,), (b, c) = d.rows([[Panel("A")], [Panel("B"), Panel("C", ["x"])]], valign="bottom")
+        self.assertAlmostEqual(b.bottom, c.bottom)
+        d.link(c, b)
+        d.link(c, a)
+        d.link(a, b, start="left", end="left", via_x=-50)
+        self.assertEqual(d.render()[1].problems, [])
+        self.assertEqual([(l.start, l.end) for l in d.links],
+                         [("left", "right"), ("top", "bottom"), ("left", "left")])
+        x, y = d.stack([Panel("X"), Panel("Y")], x=1100)
+        line = d.link(x, y)
+        self.assertEqual((line.start, line.end), ("right", "left"))
+
+    def test_json_rows_make_a_narrow_chain(self):
+        d = from_spec({"title": "Stages", "rows": [{"title": "A"}, [{"title": "B"}], {"title": "C"}],
+                       "links": [{"from": "A", "to": "B", "label": "Ready"}, {"from": "B", "to": "C"}]})
+        report = d.render()[1]
+        self.assertEqual(report.problems, [])
+        self.assertLess(report.width, 640)
+        self.assertLess(report.width, report.height)
+        self.assertTrue(all(l.direction == (0, 1) for l in d.links))
+
+    def test_matching_rows_align_columns_and_reserve_room_for_side_labels(self):
+        d = from_spec({"title": "Stages", "routing": "avoid", "col_gap": 90,
+                       "rows": [[{"title": "A"}, {"title": "B", "width": 264}],
+                                [{"title": "C", "width": 250}, {"title": "D"}]],
+                       "links": [{"from": "A", "to": "C"}, {"from": "B", "to": "D"},
+                                 {"from": "C", "to": "D", "label": "File"},
+                                 {"from": "D", "to": "B", "lane": "right", "label": "Try the download again"},
+                                 {"from": "C", "to": "A", "lane": "left"}]})
+        a, b, c, e = d.placed
+        self.assertEqual((a.w, c.w, b.w, e.w), (250, 250, 264, 264))
+        self.assertEqual((a.cx, b.cx), (c.cx, e.cx))
+        self.assertEqual(d.render()[1].problems, [])
+        self.assertGreater(d.links[3].via_x, b.right)
+        self.assertLess(d.links[4].via_x, a.x)
+        self.assertEqual(d.links[2].start, "right")
+
+    def test_rows_preserve_fractional_widths_from_generated_json(self):
+        d = from_spec({"title": "T", "rows": [[{"title": "A", "tiles": ["x", "y"]}],
+                                             [{"title": "B", "width": 248.64999999999998}]]})
+        self.assertIn('width="104.32"', d.render()[0])
+
+    def test_json_row_errors_name_the_location(self):
+        base = {"title": "Test", "rows": [[{"title": "A"}]]}
+        for options, location in [({"rows": [[]]}, "rows[0]"), ({"rows": [[{"title": "A", "x": 1}]]}, "rows[0][0]"),
+                                  ({"rows": []}, "rows:"), ({"columns": []}, "exactly one layout"),
+                                  ({"resources": []}, "resources:"), ({"valign": "east"}, "valign:"),
+                                  ({"col_gap": "small"}, "col_gap:")]:
+            with self.subTest(options=options), self.assertRaises(SpecError) as caught:
+                from_spec({**base, **options})
+            self.assertIn(location, str(caught.exception))
+
+
 class RoutingTests(unittest.TestCase):
     """routing="orthogonal": every line is made of horizontal and vertical runs."""
 
@@ -507,6 +586,47 @@ class RoutingTests(unittest.TestCase):
         c = d.right_of(b, Panel("Gamma", ["z"]), align="center")
         d.link(a, c)
         self.assertTrue(any("crosses 'Beta'" in p for p in d.render()[1].problems))
+
+    def test_avoid_routes_the_hub_around_the_first_two_hosts(self):
+        from open_diagram.diagram import _crossings
+        d = Diagram("Hub", routing="avoid")
+        hub = d.add(Panel("Hub", ["x"]))
+        a = d.right_of(hub, Panel("Host 1", ["x"]), gap=50)
+        b = d.right_of(a, Panel("Host 2", ["x"]), gap=50)
+        c = d.below(a, Panel("Host 3", ["x"]))
+        e = d.below(b, Panel("Host 4", ["x"]))
+        for host in [a, b, c, e]:
+            d.link(hub, host, start="auto", end="auto")
+        svg, report = d.render()
+        self.assertEqual(report.problems, [])
+        self.assertEqual(svg, d.render()[0])
+        self.assertLess(min(y for _, y in d.links[1].points), a.y)
+        self.assertGreater(max(y for _, y in d.links[3].points), c.bottom)
+        for i, line in enumerate(d.links):
+            self.assert_right_angles(line)
+            self.assertFalse(line.cross_ok)
+            for other in d.links[i + 1:]:
+                self.assertEqual(_crossings(line.points, other.points), 0)
+
+    def test_avoid_handles_vertical_skips_and_keeps_manual_routes(self):
+        d = from_spec({"title": "Stages", "rows": [[{"title": name}] for name in "ABC"],
+                       "links": [{"from": "A", "to": "C", "routing": "avoid", "label": "Skip"}]})
+        self.assertEqual(d.render()[1].problems, [])
+        self.assert_right_angles(d.links[0])
+        a, b, c = d.placed
+        self.assertTrue(any(x < b.x or x > b.right for x, _ in d.links[0].points))
+        d.link(a, c, via_x=b.cx, routing="avoid")
+        self.assertTrue(any("crosses 'B'" in msg for msg in d.render()[1].problems))
+
+    def test_avoid_still_reports_a_blocked_port(self):
+        d = Diagram("Tight", routing="avoid")
+        a = d.add(Panel("A"))
+        b = d.right_of(a, Panel("B"), gap=16)
+        c = d.right_of(b, Panel("C"))
+        d.link(a, c)
+        self.assertEqual(d.render()[1].problems, [])
+        b.x = a.right
+        self.assertTrue(any("crosses 'B'" in msg for msg in d.render()[1].problems))
 
     def test_unknown_routing_is_refused(self):
         with self.assertRaises(ValueError):

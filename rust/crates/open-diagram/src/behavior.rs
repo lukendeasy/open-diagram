@@ -1763,6 +1763,186 @@ fn tiles(title: &str, labels: &[&str]) -> Block {
     Panel::new(title).section(body.into()).into()
 }
 
+#[test]
+fn row_links_follow_branches_and_respect_explicit_sides() -> Result<(), crate::DiagramError> {
+    let mut diagram = Diagram::new("Stages");
+    let rows = diagram.rows(
+        vec![
+            vec![panel("Start")],
+            vec![panel("A"), panel("B"), panel("C")],
+            vec![panel("End")],
+        ],
+        (12.0, 30.0),
+        Some(60.0),
+        Some(40.0),
+        "center",
+    )?;
+    let [top, middle, bottom] = rows.as_slice() else {
+        panic!("expected three rows")
+    };
+    let ([a], [left, mid, right], [b]) = (top.as_slice(), middle.as_slice(), bottom.as_slice())
+    else {
+        panic!("expected one, three and one panels");
+    };
+    assert!((left.x - 12.0).abs() < 1e-9);
+    assert!((a.y - 30.0).abs() < 1e-9);
+    assert!((mid.x - left.right() - 40.0).abs() < 1e-9);
+    assert!((mid.y - a.bottom() - 60.0).abs() < 1e-9);
+    assert!((mid.cx() - a.cx()).abs() < 1e-9);
+    for branch in middle {
+        diagram.link(a, branch, LinkSpec::default())?;
+        diagram.link(branch, b, LinkSpec::default())?;
+    }
+    let report = diagram.render()?;
+    assert_clean(&report.problems);
+    assert!(
+        diagram
+            .links
+            .iter()
+            .all(|l| l.start == "bottom" && l.end == "top")
+    );
+    assert_eq!(report.svg, diagram.render()?.svg);
+    diagram.link(right, mid, LinkSpec::default())?;
+    diagram.link(b, right, LinkSpec::default())?;
+    diagram.link(
+        b,
+        a,
+        LinkSpec::default().start("left").end("left").via_x(-50.0),
+    )?;
+    let sides: Vec<_> = diagram
+        .links
+        .iter()
+        .skip(6)
+        .map(|l| (l.start.as_str(), l.end.as_str()))
+        .collect();
+    assert_eq!(
+        sides,
+        [("left", "right"), ("top", "bottom"), ("left", "left")]
+    );
+    Ok(())
+}
+
+#[test]
+fn json_rows_align_columns_and_leave_room_for_side_labels() -> Result<(), crate::SpecError> {
+    let mut diagram = from_spec(&json!({
+        "title": "Stages", "routing": "avoid", "col_gap": 90,
+        "rows": [[{"title":"A"},{"title":"B","width":264}], [{"title":"C","width":250},{"title":"D"}]],
+        "links": [{"from":"A","to":"C"},{"from":"B","to":"D"},{"from":"C","to":"D","label":"File"},
+                  {"from":"D","to":"B","lane":"right","label":"Try the download again"},
+                  {"from":"C","to":"A","lane":"left"}]
+    }))?;
+    assert_clean(&diagram.render()?.problems);
+    let ps: Vec<_> = diagram.placed().collect();
+    let [a, b, c, e] = ps.as_slice() else {
+        panic!("expected four panels")
+    };
+    assert!((a.w - 250.0).abs() < 1e-9 && (e.w - 264.0).abs() < 1e-9);
+    assert!((a.cx() - c.cx()).abs() < 1e-9 && (b.cx() - e.cx()).abs() < 1e-9);
+    assert!(
+        diagram
+            .links
+            .iter()
+            .any(|l| l.via_x.is_some_and(|x| x > b.right()))
+    );
+    assert!(
+        diagram
+            .links
+            .iter()
+            .any(|l| l.via_x.is_some_and(|x| x < a.x))
+    );
+    for (input, place) in [
+        (json!({"title":"T","rows":[[]]}), "rows[0]"),
+        (
+            json!({"title":"T","rows":[[{"title":"A","x":1}]]}),
+            "rows[0][0]",
+        ),
+        (
+            json!({"title":"T","rows":[],"columns":[]}),
+            "exactly one layout",
+        ),
+        (
+            json!({"title":"T","rows":[{"title":"A"}],"valign":"east"}),
+            "valign:",
+        ),
+        (
+            json!({"title":"T","rows":[{"title":"A"}],"col_gap":"small"}),
+            "col_gap:",
+        ),
+    ] {
+        assert!(failure(from_spec(&input), place).contains(place));
+    }
+    Ok(())
+}
+
+#[test]
+fn rows_preserve_fractional_widths_from_generated_json() -> Result<(), Box<dyn std::error::Error>> {
+    // Rounding this input to 248.65 changes the last digit of the tile width in the SVG.
+    let spec = serde_json::from_str(
+        r#"{"title":"T","rows":[[{"title":"A","tiles":["x","y"]}],[{"title":"B","width":248.64999999999998}]]}"#,
+    )?;
+    let mut diagram = from_spec(&spec)?;
+    assert!(diagram.render()?.svg.contains(r#"width="104.32""#));
+    Ok(())
+}
+
+#[test]
+fn avoid_routes_the_hub_around_the_first_two_hosts() -> Result<(), crate::DiagramError> {
+    let mut diagram = Diagram::new("Hub").routing("avoid")?;
+    let hub = diagram.add(panel("Hub"), 0.0, 0.0)?;
+    let a = diagram.right_of(&hub, panel("Host 1"), Some(50.0), "center", None, None)?;
+    let b = diagram.right_of(&a, panel("Host 2"), Some(50.0), "center", None, None)?;
+    let c = diagram.below(&a, panel("Host 3"), None, "left", None, None)?;
+    let e = diagram.below(&b, panel("Host 4"), None, "left", None, None)?;
+    for host in [&a, &b, &c, &e] {
+        diagram.link(&hub, host, LinkSpec::default().start("auto").end("auto"))?;
+    }
+    let report = diagram.render()?;
+    assert_clean(&report.problems);
+    assert_eq!(report.svg, diagram.render()?.svg);
+    let [_, upper, _, lower] = diagram.links.as_slice() else {
+        panic!("expected four links")
+    };
+    assert!(upper.points.iter().any(|p| p.1 < a.y));
+    assert!(lower.points.iter().any(|p| p.1 > c.bottom()));
+    for (i, line) in diagram.links.iter().enumerate() {
+        assert_right_angles(line);
+        assert!(!line.cross_ok);
+        for other in diagram.links.iter().skip(i + 1) {
+            assert_eq!(super::crossings(&line.points, &other.points), 0);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn avoid_handles_vertical_skips_and_respects_manual_routes() -> Result<(), crate::SpecError> {
+    let mut diagram = from_spec(&json!({
+        "title":"Stages", "rows":[{"title":"A"},[{"title":"B"}],{"title":"C"}],
+        "links":[{"from":"A","to":"C","routing":"avoid","label":"Skip"}]
+    }))?;
+    let report = diagram.render()?;
+    assert_clean(&report.problems);
+    assert!(report.width < 640.0 && report.width < report.height);
+    let ps: Vec<_> = diagram.placed().cloned().collect();
+    let [a, b, c] = ps.as_slice() else {
+        panic!("expected three panels")
+    };
+    let [skip] = diagram.links.as_slice() else {
+        panic!("expected one link")
+    };
+    assert_right_angles(skip);
+    assert!(skip.points.iter().any(|pt| pt.0 < b.x || pt.0 > b.right()));
+    diagram.link(a, c, LinkSpec::default().via_x(b.cx()).routing("avoid"))?;
+    assert!(
+        diagram
+            .render()?
+            .problems
+            .iter()
+            .any(|p| p.contains("crosses 'B'"))
+    );
+    Ok(())
+}
+
 fn orthogonal(title: &str) -> Diagram {
     Diagram::new(title)
         .routing("orthogonal")
@@ -2032,7 +2212,10 @@ fn unknown_routing_is_refused() {
         Ok(_) => panic!("zigzag routing was accepted"),
         Err(err) => err.to_string(),
     };
-    assert_eq!(err, "unknown routing 'zigzag'; use curved or orthogonal");
+    assert_eq!(
+        err,
+        "unknown routing 'zigzag'; use curved, orthogonal or avoid"
+    );
     let mut diagram = Diagram::new("t");
     let alpha = diagram
         .add(panel("A"), 0.0, 0.0)
@@ -2044,7 +2227,10 @@ fn unknown_routing_is_refused() {
         .link(&alpha, &beta, LinkSpec::default().routing("zigzag"))
         .expect_err("link")
         .to_string();
-    assert_eq!(err, "unknown routing 'zigzag'; use curved or orthogonal");
+    assert_eq!(
+        err,
+        "unknown routing 'zigzag'; use curved, orthogonal or avoid"
+    );
 }
 
 #[test]

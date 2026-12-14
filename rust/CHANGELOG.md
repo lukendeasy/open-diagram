@@ -4,6 +4,8 @@ Versions up to 0.6.3 were published from Orrae-Labs/open-diagram-rs as the `open
 
 ## Unreleased
 
+- `Diagram::rows` and JSON `rows` place aligned levels from top to bottom. JSON links can use left and right lanes. The `avoid` routing option tries right-angle paths around intervening blocks.
+
 - The Rust code moved into lukendeasy/open-diagram, beside the Python package, under `rust/`. Its history came with it.
 - The crates are renamed `open-diagram`, `open-diagram-cli` and `open-diagram-mcp`, and the library is imported as `open_diagram`. The commands are `open-diagram` and `open-diagram-mcp`, the same names the Python package installs.
 - The MCP server reads `OPEN_DIAGRAM_OUT`, `OPEN_DIAGRAM_ICONS` and `OPEN_DIAGRAM_SKILLS`, writes to `./open-diagram` by default, reports its name as `open-diagram`, and offers the skill in `skills/open-diagram`.

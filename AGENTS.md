@@ -88,7 +88,7 @@ The two versions must draw the same bytes from the same input.
 ## How a build flows
 
 1. `Block.measure(theme)` returns `(w, h)` computed from text widths. It never guesses.
-2. `Diagram.add / right_of / below / stack / columns` place blocks and return `Placed` records.
+2. `Diagram.add / right_of / below / stack / columns / rows` place blocks and return `Placed` records.
 3. `Diagram.link` and `Diagram.group` record lines and shaded areas.
 4. `render()`: `_route()` and `_shape()` compute line paths, `_check()` collects problems, everything is drawn,
    and a `Report(svg, width, height, min_text, problems, files)` comes back.
@@ -113,8 +113,8 @@ The two versions must draw the same bytes from the same input.
   possible, says how to fix it. Keep these substrings stable: `overlap`, `px apart`, `crosses`, `sits on`,
   `needs N px`, `smallest text`, `group ... overlaps`, `groups ... overlap`, `sits on the title of group`, `facing away`,
   `graph: the label ... touches`, `graph: the labels ... touch`, `graph: the line ... runs through`. If you add or change one, update the fix table in `skills/open-diagram/SKILL.md`.
-- **Existing layouts must not move.** New shapes and options are opt-in (`ring`, `panels`, `start="auto"`,
-  `routing="orthogonal"`); the
+- **Existing layouts must not move.** New shapes and options are opt-in (`ring`, `panels`, `rows`, `start="auto"`,
+  `routing="orthogonal"`, `routing="avoid"`); the
   `columns` layout and explicit sides behave exactly as before, and every committed picture must stay byte-identical
   unless a change is meant to alter it.
 - **Colors come from `Theme`.** Blocks read colors from the theme (derived shades via `shade()` are fine). Do not

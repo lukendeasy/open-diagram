@@ -197,7 +197,7 @@ def from_mermaid(source: str, title: Optional[str] = None, theme: Optional[Theme
                  routing: Optional[str] = None) -> Diagram:
     """Lay out a Mermaid flowchart as a Diagram. Call .save() or .render() on the result as usual.
 
-    routing: 'curved' or 'orthogonal' (right-angle lines). None follows the flowchart's own curve setting: step,
+    routing: 'curved', 'orthogonal' or 'avoid'. None follows the flowchart's own curve setting: step,
     stepBefore and stepAfter mean orthogonal; anything else, or no setting, means curved."""
     g = parse(source)
     t = theme or Theme()

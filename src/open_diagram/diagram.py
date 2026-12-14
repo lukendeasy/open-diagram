@@ -25,7 +25,7 @@ ARROW = 7.0
 STUB = 16.0
 CORNER = 10.0
 TRACK = 12.0
-ROUTINGS = ("curved", "orthogonal")
+ROUTINGS = ("curved", "orthogonal", "avoid")
 Point = Tuple[float, float]
 
 
@@ -127,14 +127,14 @@ class Diagram:
 
     Positions are in pixels. Place blocks anywhere; the canvas grows to fit them, and the header is added above.
     routing: 'curved' (the default) or 'orthogonal', which draws every line as straight runs that meet at right
-    angles. link(routing=...) sets it for one line.
+    angles. 'avoid' tries a clear lane around intervening blocks. link(routing=...) sets it for one line.
     """
 
     def __init__(self, title: str, subtitle: Optional[str] = None, tag: Optional[str] = None,
                  note: Optional[Note] = None, theme: Optional[Theme] = None, legend: bool = True,
                  steps: Sequence[Tuple[int, str]] = (), steps_label: str = "Steps", routing: str = "curved"):
         if routing not in ROUTINGS:
-            raise ValueError(f"unknown routing {routing!r}; use curved or orthogonal")
+            raise ValueError(f"unknown routing {routing!r}; use curved, orthogonal or avoid")
         self.routing = routing
         self.title, self.subtitle, self.tag, self.note = title, subtitle, tag, note
         self.theme = theme or Theme()
@@ -142,6 +142,7 @@ class Diagram:
         self.steps = list(steps)
         self.steps_label = steps_label
         self.placed: List[Placed] = []
+        self._rows: Dict[Placed, int] = {}
         self.links: List[Link] = []
         self.groups: List[Group] = []
         self._early: List[str] = []
@@ -211,6 +212,53 @@ class Diagram:
             out.append(placed)
             cx += widths[i] + gap
         return out
+
+    def rows(self, rows: Sequence[Sequence[BlockLike]], x: float = 0, y: float = 0, gap: Optional[float] = None,
+             col_gap: Optional[float] = None, valign: str = "center") -> List[List[Placed]]:
+        """Place centered rows from top to bottom. gap separates rows, col_gap separates neighbors in a row.
+        valign aligns blocks within each row. Links between rows use the top and bottom sides by default."""
+        if not rows or any(not row for row in rows):
+            raise ValueError("rows() needs at least one row and at least one block per row")
+        if valign not in ("top", "center", "bottom"):
+            raise ValueError("valign: use 'top', 'center' or 'bottom'")
+        t = self.theme
+        gap = t.col_gap if gap is None else gap
+        col_gap = t.col_gap if col_gap is None else col_gap
+        # Rows with the same number of blocks share column edges. A single hub stays centered.
+        columns: Dict[int, List[float]] = {}
+        measured = []
+        for row in rows:
+            widths = columns.setdefault(len(row), [0.0] * len(row))
+            items = []
+            for i, block in enumerate(map(as_block, row)):
+                w, h = block.measure(t)
+                widths[i] = max(widths[i], w)
+                items.append((block, h))
+            measured.append(items)
+        spans = {n: sum(widths) + col_gap * (n - 1) for n, widths in columns.items()}
+        widest = max(spans.values())
+        out = []
+        for row in measured:
+            height = max(h for _, h in row)
+            cx = x + (widest - spans[len(row)]) / 2
+            placed = []
+            row_id = len(self.placed)
+            for (block, h), w in zip(row, columns[len(row)]):
+                dy = {"top": 0, "center": (height - h) / 2, "bottom": height - h}[valign]
+                item = self.add(block, cx, y + dy, width=w)
+                self._rows[item] = row_id
+                placed.append(item)
+                cx += w + col_gap
+            out.append(placed)
+            y += height + gap
+        return out
+
+    def _default_sides(self, a: Placed, b: Placed) -> Tuple[str, str]:
+        if a in self._rows and b in self._rows:
+            if self._rows[a] == self._rows[b]:
+                return ("right", "left") if a.cx <= b.cx else ("left", "right")
+            return ("bottom", "top") if a.cy <= b.cy else ("top", "bottom")
+        return "right", "left"
 
     def ring(self, blocks: Sequence[BlockLike], x: float = 0, y: float = 0, gap: Optional[float] = None,
              start_angle: float = -90.0, center: Sequence[BlockLike] = ()) -> Tuple[List[Placed], List[Placed]]:
@@ -299,8 +347,8 @@ class Diagram:
         self.groups.append(g)
         return g
 
-    def link(self, a: Placed, b: Placed, kind: str = "flow", label: Optional[str] = None, start: str = "right",
-             end: str = "left", via_x: Optional[float] = None, via_y: Optional[float] = None,
+    def link(self, a: Placed, b: Placed, kind: str = "flow", label: Optional[str] = None, start: str = "default",
+             end: str = "default", via_x: Optional[float] = None, via_y: Optional[float] = None,
              cross_ok: bool = False, dash: Optional[str] = None, routing: Optional[str] = None) -> Link:
         """Join two placed blocks with an arrow from a to b.
 
@@ -308,15 +356,21 @@ class Diagram:
         dash: optionally 'solid', 'dashed' or 'dotted', independently of kind. For control links, give the theme
             a separate kind such as 'control' and use dash='dashed'.
         start, end: the side of each block the line leaves and enters ('left', 'right', 'top', 'bottom'), or 'auto'
-            for the side that faces the other block.
+            for the side that faces the other block. The default is right to left, or bottom to top for a link
+            to a lower row placed by rows().
         via_x / via_y: route the line with right angles through that x or y, for example a lane above everything.
         cross_ok: allow the line to pass behind other blocks without reporting it.
-        routing: 'curved' or 'orthogonal' (straight runs meeting at right angles) for this line; None uses the
+        routing: 'curved', 'orthogonal' or 'avoid' (right angles around blocks) for this line; None uses the
             diagram's routing. A line with via_x or via_y always has right angles.
         """
         for p in (a, b):
             if not isinstance(p, Placed):
                 raise TypeError("link() takes the Placed values returned by add(), right_of(), below() or columns()")
+        default_start, default_end = self._default_sides(a, b)
+        if start == "default":
+            start = default_start
+        if end == "default":
+            end = default_end
         for side in (start, end):
             if side not in SIDES and side != "auto":
                 raise ValueError(f"unknown side {side!r}; use left, right, top, bottom or auto")
@@ -327,7 +381,7 @@ class Diagram:
         if via_x is not None and via_y is not None:
             raise ValueError("give via_x or via_y, not both")
         if routing is not None and routing not in ROUTINGS:
-            raise ValueError(f"unknown routing {routing!r}; use curved or orthogonal")
+            raise ValueError(f"unknown routing {routing!r}; use curved, orthogonal or avoid")
         line = Link(a, b, kind, label, start, end, via_x, via_y, cross_ok,
                     want_start=start, want_end=end, dash=dash, routing=routing)
         self.links.append(line)
@@ -354,8 +408,15 @@ class Diagram:
                 line, e = item
                 other = line.b if e == 0 else line.a
                 if side in ("left", "right"):
-                    return line.via_y if line.via_y is not None else other.cy
-                return line.via_x if line.via_x is not None else other.cx
+                    at = line.via_y if line.via_y is not None else other.cy
+                    center, distance = owner.cy, abs(other.cx - owner.cx)
+                else:
+                    at = line.via_x if line.via_x is not None else other.cx
+                    center, distance = owner.cx, abs(other.cy - owner.cy)
+                # Aim the longer of two aligned links toward the outside of the fan.
+                if self._avoids(line):
+                    return at, -distance if at <= center else distance
+                return at, 0.0
 
             items.sort(key=heading)
             lo, hi = owner.block.ports(side, owner.w, owner.h, t)
@@ -371,11 +432,49 @@ class Diagram:
         for line in self.links:
             self._shape(line)
         self._spread()
+        for line in self.links:
+            if self._avoids(line):
+                self._avoid_blocks(line)
         self._place_labels()
 
     def _square(self, line: Link) -> bool:
         """True for a line drawn with right angles that the diagram routes itself (no via_x or via_y)."""
-        return line.via_x is None and line.via_y is None and (line.routing or self.routing) == "orthogonal"
+        return line.via_x is None and line.via_y is None and (line.routing or self.routing) in ("orthogonal", "avoid")
+
+    def _avoids(self, line: Link) -> bool:
+        return line.via_x is None and line.via_y is None and (line.routing or self.routing) == "avoid"
+
+    def _avoid_blocks(self, line: Link) -> None:
+        """Try lanes along measured edges after track spreading, before choosing label positions."""
+        obstacles = [p.rect() for p in self.placed if p is not line.a and p is not line.b]
+        obstacles.extend(self._group_title_box(g) for g in self.groups)
+        if not _blocked(line.points, obstacles):
+            return
+
+        p0, p3 = line.points[0], line.points[-1]
+        a = _outside(line.a, p0, line.start, STUB)
+        b = _outside(line.b, line.tip, line.end, STUB)
+        if _blocked([p0, a], obstacles):
+            a = _shorten(a, line.start)
+        if _blocked([b, p3], obstacles):
+            b = _shorten(b, line.end)
+        if _blocked([p0, a], obstacles) or _blocked([b, p3], obstacles):
+            return  # The chosen port itself is obstructed. Keep the original path and its diagnostics.
+        boxes = obstacles + [line.a.rect(), line.b.rect()]
+        others = [other.points for other in self.links if other is not line and other.points]
+        best = None
+        for middle in _lanes(a, b, boxes):
+            if _blocked(middle, boxes):
+                continue
+            pts = _simplify([p0, *middle, p3])
+            if _reverses(pts):
+                continue
+            cost = (sum(_crossings(pts, path) for path in others),
+                    sum(math.dist(u, v) for u, v in zip(pts, pts[1:])))
+            if best is None or cost < best[0]:
+                best = cost, pts
+        if best is not None:
+            self._set_points(line, best[1])
 
     def _straighten(self, line: Link, free_a: bool, free_b: bool) -> None:
         """When two blocks face each other and share a stretch of their facing sides, move the line's ends level so
@@ -491,6 +590,7 @@ class Diagram:
             self._set_points(line, pts, track)
             return
         if line.via_x is None and line.via_y is None:
+            line.points = []
             along = abs(p3[0] - p0[0]) if line.start in ("left", "right") else abs(p3[1] - p0[1])
             k = max(28.0, along * 0.5)
             c1 = _outside(line.a, p0, line.start, k)
@@ -840,7 +940,15 @@ class Diagram:
         sub_w = text_width(self.subtitle, t.subtitle) if self.subtitle else 0
         note_w, note_h = self.note.measure(t) if self.note else (0, 0)
         min_w = 2 * m + max(title_w, sub_w) + (48 + note_w if self.note else 0)
-        width = max(content_w + 2 * m, min_w, 640)
+        # A single stack can be much narrower than the usual 640 px canvas.
+        if self._rows and self.legend:
+            key_w = max((self._item_w(item) for item in self._legend_items()), default=0)
+            if self.steps:
+                steps_w = text_width(self.steps_label + ":", t.legend, "semibold") + 12
+                steps_w += sum(42 + text_width(label, t.legend) for _, label in self.steps)
+                key_w = max(key_w, steps_w)
+            min_w = max(min_w, 2 * m + key_w + (48 + note_w if self.note else 0))
+        width = max(content_w + 2 * m, min_w, 0 if self._rows else 640)
         room = width - 2 * m - (note_w + 40 if self.note else 0)
         rows: List[List[Tuple[str, str, str]]] = []
         if self.legend:
@@ -907,6 +1015,36 @@ class Diagram:
 
 
 # ---------------------------------------------------------------------------------------------------- geometry
+
+def _shorten(point: Point, side: str) -> Point:
+    """Turn halfway across a minimum (16 px) gap if a full stub would hit the next block."""
+    dx, dy = SIDES[side]
+    return point[0] - dx * STUB / 2, point[1] - dy * STUB / 2
+
+
+def _blocked(pts, boxes) -> bool:
+    """Test whole axis-aligned segments, allowing room for the rounded corners."""
+    for a, b in zip(pts, pts[1:]):
+        left, right = sorted((a[0], b[0]))
+        top, bottom = sorted((a[1], b[1]))
+        for x, y, w, h in boxes:
+            if right > x - 6 and left < x + w + 6 and bottom > y - 6 and top < y + h + 6:
+                return True
+    return False
+
+
+def _lanes(a, b, boxes):
+    # Fixed order breaks ties the same way in both renderers.
+    for y in sorted({v for _, y, _, h in boxes for v in (y - TRACK, y + h + TRACK)}):
+        yield [a, (a[0], y), (b[0], y), b]
+    for x in sorted({v for x, _, w, _ in boxes for v in (x - TRACK, x + w + TRACK)}):
+        yield [a, (x, a[1]), (x, b[1]), b]
+
+
+def _reverses(pts: List[Point]) -> bool:
+    return any((b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]) < 0
+               for a, b, c in zip(pts, pts[1:], pts[2:]))
+
 
 def _facing(a: Placed, b: Placed) -> str:
     """The side of a that faces b: across the wider of the horizontal and vertical gaps between them."""

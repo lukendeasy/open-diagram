@@ -94,6 +94,7 @@ Each of these converts into `Block` with `.into()`. `Panel::section` takes a `Bl
 | `add(block, x, y)` | Places a block at a position |
 | `right_of(other, block, gap, align, width, name)` and `below(...)` | Places a block next to another one. `gap` and `width` are `Option<f64>`. `align` is `center`, `left`, `right`, `top` or `bottom` |
 | `columns(cols, origin, gap, row_gap, valign, same_width)` | Places columns of blocks left to right. `valign` is `top`, `center` or `bottom` |
+| `rows(rows, origin, gap, col_gap, valign)` | Places rows top to bottom. Rows of equal length share column widths. `gap` separates levels and `col_gap` separates neighbors. `LinkSpec::default()` connects levels vertically and neighbors horizontally |
 | `stack(blocks, x, y, gap)` | Places blocks in one column, top to bottom |
 | `ring(blocks, x, y, gap, start_angle, center)` | Places blocks around a circle and returns `(ring, center)` |
 | `group(label, members, sub, pad)` | Draws a shaded area around some blocks |
@@ -110,7 +111,9 @@ Each of these converts into `Block` with `.into()`. `Panel::section` takes a `Bl
 
 `Diagram::new(title).routing("orthogonal")` draws every line the diagram routes itself as straight runs that meet at right angles, with slightly rounded corners. The default, `curved`, draws smooth curves. `routing_style()` returns the current setting.
 
-When two blocks face each other and their sides overlap, the line runs straight across. Lines that would share a gap each get their own track, 12 px apart where there is room, ordered so they cross as little as possible. A track stays between the stubs at its two ends. A line with `via_x` or `via_y` already turns at right angles, and graph blocks inside panels keep their own straight lines. The layout checks work the same way for both kinds of line.
+When two blocks face each other and their sides overlap, the line runs straight across. Lines that would share a gap each get their own track, 12 px apart where there is room, ordered so they cross as little as possible. A track stays between the stubs at its two ends. A line with `via_x` or `via_y` already turns at right angles, and graph blocks inside panels keep their own straight lines. The same layout checks apply to every routing style.
+
+`Diagram::new(title).routing("avoid")` and `LinkSpec::default().routing("avoid")` try a clear horizontal or vertical lane when a right-angle line would hit an intervening block. Explicit routes take precedence. If the router finds no clear lane, the checks still report any box crossings.
 
 ### States, colors and sizes
 

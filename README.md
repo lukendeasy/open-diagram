@@ -46,6 +46,12 @@ d.save("quickstart")   # writes quickstart.svg and quickstart.png
 
 The key at the top lists only the statuses and line kinds the picture uses.
 
+## Top-to-bottom diagrams
+
+Use `d.rows([[start], [first, second], [finish]])` in Python or `"rows"` in JSON. Each inner list is one level. Arrows between levels point down or up, and arrows between neighbors run across. For a flowchart in Mermaid, use `flowchart TD`.
+
+When a line would cross another box, try `routing="avoid"` on that link or on the whole diagram. See the [Python example](https://github.com/lukendeasy/open-diagram/blob/main/docs/python.md#top-to-bottom-diagrams) and the [JSON example](https://github.com/lukendeasy/open-diagram/blob/main/docs/json.md#top-to-bottom-diagrams).
+
 ## Why a first attempt comes out clean
 
 - **Every label is measured before it is placed.** Widths come from the font's own spacing and kerning, so each box fits its words.

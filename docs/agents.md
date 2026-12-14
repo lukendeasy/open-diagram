@@ -76,7 +76,7 @@ cp -r skills/open-diagram ~/.claude/skills/
 
 Tested on November 25, 2026, with skills 1.9.0 and Claude Code 2.1.332: the installed file matched this repo's, and Claude Code loaded it from the folder the tool wrote.
 
-Then ask for a picture in plain words, for example: "Draw a systems map of our checkout, warehouse and reporting, with what is live and what is planned." The skill tells the agent to plan the columns, write the script, run it, fix each named problem, and look at the PNG before it answers.
+Then ask for a picture in plain words, for example: "Draw a systems map of our checkout, warehouse and reporting, with what is live and what is planned." The skill tells the agent to plan the rows or columns, write the script, run it, fix each named problem, and look at the PNG before it answers.
 
 ## Tell your coding agent about open-diagram
 

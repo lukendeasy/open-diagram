@@ -449,7 +449,7 @@ pub fn from_mermaid(
 
 /// Lay a Mermaid flowchart out as a diagram with the given routing.
 ///
-/// `routing` is `curved` or `orthogonal`. `None` follows the flowchart `curve`, as in [`from_mermaid`].
+/// `routing` is `curved`, `orthogonal` or `avoid`. `None` follows the flowchart `curve`, as in [`from_mermaid`].
 ///
 /// # Errors
 /// Returns an error naming a line that could not be read, a layout that cannot be measured, or an unknown routing.

@@ -64,25 +64,28 @@ Write the diagram as JSON (below) or as a Mermaid flowchart. Call `check` until 
 }
 
 ## Other shapes
-Use exactly one layout. "columns" (above) reads left to right. "ring" puts panels around a circle, clockwise from
+Use exactly one layout. "columns" (above) reads left to right. For a vertical diagram, use "rows" with one list
+per level, top to bottom. Rows of equal length share column widths. Links run vertically between levels and
+horizontally within a level. Use gap between rows and col_gap between neighbors. For a return path, set lane
+to "left" or "right". "ring" puts panels around a circle, clockwise from
 the top, for cycles: {"title": "...", "ring": [panels], "center": [panels in the middle], "gap": 84, "links": [...]}.
 "panels" places each panel where you say: give every panel "x" and "y" (its top-left corner, in pixels).
 In ring and panels layouts, links leave from the sides that face each other unless you set start and end.
 
 ## Keys
-- Top level: title (required), one layout (columns, ring with optional center and start_angle, or panels),
-  subtitle, tag, note {title, lines}, steps [[number, text]], steps_label, gap, row_gap, valign, groups, links,
+- Top level: title (required), one layout (columns, rows, ring with optional center and start_angle, or panels),
+  subtitle, tag, note {title, lines}, steps [[number, text]], steps_label, gap, row_gap, col_gap, valign, groups, links,
   statuses {name: state}, theme, routing ("orthogonal" draws every line as straight runs that meet at right angles;
-  the default is "curved").
+  "avoid" tries right-angle paths around intervening boxes. The default is "curved").
 - Panel: title (required), id (used by links and groups; defaults to the title), sub, status, step, footer
   ("Owner: ..."; text before the colon is bold), tone (default, neutral, accent = soft yellow, dark = charcoal),
   width, x and y (panels layout only), tiles (strings or {label, sub, status}) with cols and label, or sections (each {"tiles": [...]},
   {"text": "..."}, {"card": {"title", "rows": [[name, value]], "intro"}}, {"graph": {"nodes", "links", "at"}},
   or {"row": [sections]}).
 - Link: from, to (panel ids), kind (flow = solid, planned = dotted), label, start/end (left, right, top, bottom,
-  or auto: the side facing the other panel), lane (top or bottom: route around the picture), via_x / via_y, cross_ok,
-  dash (solid, dashed or dotted; optional style override independent of deployment state), routing (curved or
-  orthogonal, for this link only).
+  or auto: the side facing the other panel), lane (top, bottom, left, or right), via_x / via_y, cross_ok,
+  dash (solid, dashed or dotted; optional style override independent of deployment state), routing (curved,
+  orthogonal, or avoid for this link only).
 - Group: label, members (panel ids), sub.
 - States: live (default look), building, trial, planned, retiring. Use them only when the user cares about state.
 
@@ -108,8 +111,8 @@ Use the first line below whose words the message contains; the more specific lin
 - "groups ... overlap": move one group's panels so the two areas no longer cross, or put one group wholly inside the other.
 - "graph: the label ... touches" or "graph: the labels ... touch": spread the nodes in "at", or shorten the label.
 - "graph: the line ... runs through": move a node so the straight line between the pair is clear.
-- "overlap" or "px apart": raise gap or row_gap, or move panels to other columns.
-- "crosses": route the link with a lane, change start/end, or reorder columns.
+- "overlap" or "px apart": raise gap, col_gap, or row_gap, or move a panel.
+- "crosses": try "routing": "avoid", set a lane, change start/end, or move a panel.
 - "label ... sits on": shorten the label or raise gap.
 - "facing away": the link leaves or enters on the wrong side; set start and end to auto, or use a lane.
 - "needs N px": shorten the words or give the panel more width.
