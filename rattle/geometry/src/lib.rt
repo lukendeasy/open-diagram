@@ -1,0 +1,90 @@
+#![targets("x86_64-linux")]
+
+// Endpoints in 1/16384 px, translated by 2^31. The extra 2^32 on a gap
+// retains negative differences even when the minimum is zero.
+pub type Rect = (u32, u32, u32, u32);
+pub type Item = (usize, Rect);
+pub type Decision = (usize, usize, u64, u8);
+
+#[total]
+fn larger(x: u64, y: u64) -> u64
+    ensures { result ≡ specs.larger x y }
+{
+    if x < y {
+        return y;
+    }
+    x
+}
+
+#[total]
+fn distance(start: u32, end: u32) -> u64
+    ensures { result ≡ specs.bias + start - end }
+{
+    4294967296u64 + start as u64 - end as u64
+}
+
+#[total]
+pub fn gap(a: Rect, b: Rect) -> u64
+    ensures { result ≡ specs.gap a b }
+{
+    let x = larger(distance(b.0, a.2), distance(a.0, b.2));
+    let y = larger(distance(b.1, a.3), distance(a.1, b.3));
+    larger(x, y)
+}
+
+#[total]
+pub fn contains(a: Rect, b: Rect) -> bool
+    ensures { result ≡ specs.contains a b }
+{
+    a.0 <= b.0 && a.1 <= b.1 && b.2 <= a.2 && b.3 <= a.3
+}
+
+#[total]
+pub fn classify(g: u64, minimum: u32) -> u8
+    ensures { result ≡ specs.kind g minimum }
+{
+    if g < 4294967296u64 {
+        return 1;
+    }
+    if g < 4294967296u64 + minimum as u64 {
+        return 2;
+    }
+    0
+}
+
+#[total]
+pub fn group_overlap(a: Rect, b: Rect) -> bool
+    ensures { result ≡ specs.conflict a b }
+{
+    gap(a, b) < 4294967296u64 && !contains(a, b) && !contains(b, a)
+}
+
+// Keep clear pairs in the trace. Consumers can distinguish a passing
+// comparison from a skipped one, even with coincident rectangles.
+#[total]
+fn row(a: Item, rest: &[Item], minimum: u32, out: &mut Vec<Decision>)
+    ensures { out.new ≡ out.old ++ specs.against a rest.now minimum }
+{
+    if let Some((b, tail)) = rest.split_first() {
+        let g = gap(a.1, b.1);
+        out.push((a.0, b.0, g, classify(g, minimum)));
+        row(a, tail, minimum, out);
+    }
+}
+
+#[total]
+pub fn scan(items: &[Item], minimum: u32, out: &mut Vec<Decision>)
+    ensures { out.new ≡ out.old ++ specs.pairs items.now minimum }
+{
+    if let Some((a, rest)) = items.split_first() {
+        row(*a, rest, minimum, out);
+        scan(rest, minimum, out);
+    }
+}
+
+#[total]
+pub fn unrelated(member: bool, area: Rect, block: Rect) -> bool
+    ensures { result ≡ specs.unrelated member area block }
+{
+    !member && gap(area, block) < 4294967296u64
+}

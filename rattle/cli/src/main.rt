@@ -1,0 +1,103 @@
+#![dialect(Rust)]
+
+// The input is measured geometry, never diagnoses or expected positions.
+// Keep parsing and output outside the total functions in geometry.
+mod describe;
+mod layout;
+mod scene;
+
+use std::io::{self, Read};
+
+const SCALE: i64 = 16384;
+const OFFSET: i64 = 2147483648;
+const LIMIT: usize = 1024;
+
+fn invalid(field: &str) -> ! {
+    eprintln!("invalid or missing {}", field);
+    std::process::exit(2)
+}
+
+struct Input<'a> {
+    fields: Vec<&'a str>,
+    at: usize,
+}
+
+impl<'a> Input<'a> {
+    fn next(&mut self, field: &str) -> &'a str {
+        if self.at == self.fields.len() {
+            invalid(field);
+        }
+        let s = self.fields[self.at];
+        self.at += 1;
+        s
+    }
+
+    fn integer(&mut self, field: &str) -> i64 {
+        match self.next(field).parse::<i64>() {
+            Ok(n) => n,
+            Err(_) => invalid(field),
+        }
+    }
+
+    fn bounded(&mut self, field: &str, limit: usize) -> usize {
+        let n = self.integer(field);
+        if n < 0 || n > limit as i64 {
+            invalid(field);
+        }
+        n as usize
+    }
+
+    fn size(&mut self, field: &str) -> i64 {
+        let n = self.integer(field);
+        if n <= 0 || n > 4294967295 {
+            invalid(field);
+        }
+        n
+    }
+
+    fn point(&mut self) -> (f64, f64) {
+        (self.pixel(), self.pixel())
+    }
+
+    fn pixel(&mut self) -> f64 {
+        match self.next("route coordinate").parse::<f64>() {
+            Ok(x) => {
+                if !x.is_finite() {
+                    invalid("non-finite route coordinate");
+                }
+                x
+            }
+            Err(_) => invalid("route coordinate"),
+        }
+    }
+}
+
+fn endpoint(x: i64) -> u32 {
+    if x < -OFFSET || x >= OFFSET {
+        invalid("endpoint outside signed 32-bit ticks");
+    }
+    (x + OFFSET) as u32
+}
+
+fn main() {
+    let mut text = String::new();
+    if io::stdin().read_to_string(&mut text).is_err() {
+        invalid("stdin");
+    }
+    let mut input = Input {
+        fields: text.split_ascii_whitespace().collect(),
+        at: 0,
+    };
+    let action = input.next("command");
+    match action {
+        "rows" => layout::place(&mut input, true),
+        "columns" => layout::place(&mut input, false),
+        "describe" => describe::describe(&mut input),
+        "check" => scene::check(&mut input),
+        _ => invalid("command (rows, columns, check, describe)"),
+    }
+    if input.at != input.fields.len() {
+        invalid("trailing fields");
+    }
+    println!("end");
+}

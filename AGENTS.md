@@ -85,6 +85,10 @@ The two versions must draw the same bytes from the same input.
 - A new example picture needs a builder in `examples.rs` and an entry in `examples::pictures()`, as well as the
   Python script.
 
+## Experimental Rattle port
+
+Keep the opt-in port in `rattle/`. Its adapter uses the Python loader, font metrics, routing, block descriptions, and SVG drawing code. When any of these change, compare the same inputs in all three implementations using [rattle/README.md](rattle/README.md). Run `./rattle/verify` on isolated x86-64 Linux with trusted inputs only. Never run proof builds on untrusted pull requests. Report standalone AnTT checks, host tests, and Rattle build verdicts separately.
+
 ## How a build flows
 
 1. `Block.measure(theme)` returns `(w, h)` computed from text widths. It never guesses.

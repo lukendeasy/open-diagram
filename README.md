@@ -24,6 +24,8 @@ open-diagram needs Python 3.10 or later. pip installs the two packages it uses, 
 
 **Rust:** `cargo install open-diagram-cli --git https://github.com/lukendeasy/open-diagram --locked` installs the same `open-diagram` command, built from [rust/](https://github.com/lukendeasy/open-diagram/tree/main/rust). It reads JSON and Mermaid and draws the same picture as the Python package, byte for byte. The Rust library and MCP server are in [docs/rust.md](https://github.com/lukendeasy/open-diagram/blob/main/docs/rust.md).
 
+[Experimental Rattle port](rattle/README.md) includes a measured layout engine and an AnTT model of box spacing. The model has passed standalone checks. The Rattle build still needs verification on Linux. Python and Rust installs are unchanged.
+
 For AI apps that use MCP, such as Claude Code: `claude mcp add open-diagram -- uvx open-diagram mcp`. Claude Desktop, Cursor, Amp, the agent skill and the apps it has been tested with are in [AI agents](https://github.com/lukendeasy/open-diagram/blob/main/docs/agents.md), with [a block to paste into your project's AGENTS.md](https://github.com/lukendeasy/open-diagram/blob/main/docs/agents.md#tell-your-coding-agent-about-open-diagram) so your coding agent knows how to draw and check a diagram.
 
 ## Quick start
