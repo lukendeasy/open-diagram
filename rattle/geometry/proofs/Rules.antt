@@ -1,0 +1,99 @@
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, true, false, cond, ◌&&◌
+from std.Logic use inl, inr, ◌⊎◌, ◌↔◌
+from std.Path use refl, ◌≡◌
+from Rattle.geometry.specs use Rect, bias, inside, contains, gap, kind, crowded, apart, conflict, unrelated, Item, Decision, against, pairs
+
+pub contains-iff : (a b : Rect) → (contains a b ≡ true) ↔ inside a b
+contains-iff a b = grind
+
+pub below-iff : (a b : Rect) (m : ℕ) → (gap a b < bias + m) ↔ crowded a b m
+below-iff a b m = grind
+
+pub clear-iff : (a b : Rect) (m : ℕ) → (bias + m ≤ gap a b) ↔ apart a b m
+clear-iff a b m = grind
+
+pub overlap-iff : (a b : Rect) (m : ℕ) → (kind (gap a b) m ≡ 1) ↔ crowded a b 0
+overlap-iff a b m = grind (below-iff a b 0)
+
+pub close-iff : (a b : Rect) (m : ℕ) → (kind (gap a b) m ≡ 2) ↔ (apart a b 0 × crowded a b m)
+close-iff a b m = grind (below-iff a b m, clear-iff a b 0)
+
+pub pass-iff : (a b : Rect) (m : ℕ) → (kind (gap a b) m ≡ 0) ↔ apart a b m
+pass-iff a b m = grind (clear-iff a b m)
+
+pub conflict-iff : (a b : Rect) → (conflict a b ≡ true) ↔ (crowded a b 0 × (¬ inside a b) × (¬ inside b a))
+conflict-iff a b = grind (contains-iff a b, contains-iff b a, below-iff a b 0)
+
+-- Each of the four subtractions is exact and fits in the output word.
+pub directed : (x y : ℕ) → x < bias → y < bias →
+    ((bias + x - y) + y ≡ bias + x) × (bias + x - y < 8589934592)
+directed x y hx hy = omega
+
+-- Number by position, never by coordinates. Count a pair even if it passes.
+
+abbrev pub number : ℕ → List Rect → List Item
+number k [] = []
+number k (r ∷ rs) = (k, r) ∷ number (k + 1) rs
+
+abbrev pub count : ℕ → ℕ → List Decision → ℕ
+count i j [] = 0
+count i j (d ∷ ds) = cond (eqb i d.0 && eqb j d.1) 1 0 + count i j ds
+
+pub count-append : (i j : ℕ) (xs ys : List Decision) →
+    count i j (xs ++ ys) ≡ count i j xs + count i j ys
+count-append i j [] ys = omega
+count-append i j (x ∷ xs) ys = omega (count-append i j xs ys)
+
+pub count-row : (i j k : ℕ) (a : Item) (rs : List Rect) (m : ℕ) →
+    count i j (against a (number k rs) m) ≡
+    cond (eqb i a.0 && leb k j && ltb j (k + length rs)) 1 0
+count-row i j k a [] m = grind
+count-row i j k a (r ∷ rs) m = grind (count-row i j (k + 1) a rs m)
+
+pub exactly-once : (i j k : ℕ) (rs : List Rect) (m : ℕ) →
+    count i j (pairs (number k rs) m) ≡
+    cond (leb k i && ltb i j && ltb j (k + length rs)) 1 0
+exactly-once i j k [] m = grind
+exactly-once i j k (r ∷ rs) m =
+    grind (count-append i j (against (k, r) (number (k + 1) rs) m) (pairs (number (k + 1) rs) m),
+           count-row i j (k + 1) (k, r) rs m, exactly-once i j (k + 1) rs m)
+
+-- At positive thresholds even truncated distances decide the predicate.
+-- They cannot on their own distinguish touching from overlap.
+abbrev pub small : Rect → Rect → ℕ → Bool
+small a b m = ltb (b.0 - a.2) m && ltb (a.0 - b.2) m &&
+              ltb (b.1 - a.3) m && ltb (a.1 - b.3) m
+
+pub positive-minimum : (a b : Rect) (m : ℕ) → 0 < m → (small a b m ≡ true) ↔ crowded a b m
+positive-minimum a b m h = grind
+
+pub equality-passes : (m : ℕ) → kind (bias + m) m ≡ 0
+equality-passes m = grind
+
+pub unrelated-iff : (member : Bool) (a b : Rect) →
+    (unrelated member a b ≡ true) ↔ ((member ≡ false) × crowded a b 0)
+unrelated-iff member a b = grind (below-iff a b 0)
+
+-- Lexicographic lower bound on the next key, then on the tail.
+abbrev pub ordered : ℕ → ℕ → List Decision → Type 0
+ordered l r [] = (l ≡ l)
+ordered l r (d ∷ ds) = ((l < d.0) ⊎ ((l ≡ d.0) × (r ≤ d.1))) × ordered d.0 (d.1 + 1) ds
+
+pub ordered-row : (l r i k : ℕ) (a : Rect) (rs : List Rect) (m : ℕ) (tail : List Decision) →
+    ((l < i) ⊎ ((l ≡ i) × (r ≤ k))) →
+    ((x y : ℕ) → x ≤ i → ordered x y tail) →
+    ordered l r (against (i, a) (number k rs) m ++ tail)
+ordered-row l r i k a [] m tail bound later = later l r (grind bound)
+ordered-row l r i k a (b ∷ rs) m tail bound later =
+    (bound, ordered-row i (k + 1) i (k + 1) a rs m tail (inr (refl, omega)) later)
+
+pub ordered-pairs : (l r k : ℕ) (rs : List Rect) (m : ℕ) →
+    ((l < k) ⊎ ((l ≡ k) × (r ≤ k + 1))) → ordered l r (pairs (number k rs) m)
+ordered-pairs l r k [] m bound = refl
+ordered-pairs l r k (a ∷ rs) m bound =
+    ordered-row l r k (k + 1) a rs m (pairs (number (k + 1) rs) m) bound
+        (λ x y h. ordered-pairs x y (k + 1) rs m (inl omega))

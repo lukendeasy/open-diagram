@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Run only on isolated x86-64 Linux with trusted sources and caches.
+set -euo pipefail
+cd "$(dirname "$0")"
+here=$PWD
+root=$(dirname "$here")
+revision=3237c1496bb7566637d2bacf51c67d8c984d4e56
+
+if [[ $(uname -sm) != "Linux x86_64" ]] || ! grep -qw avx2 /proc/cpuinfo; then
+    echo "Rattle needs x86-64 Linux with AVX2. No proof build was run." >&2
+    exit 2
+fi
+if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4) )); then
+    echo "Use Bash 4.4 or newer." >&2
+    exit 2
+fi
+for cmd in bazel gcc rustup cargo git python3; do
+    command -v "$cmd"
+    "$cmd" --version
+done
+python3 -c 'import fontTools, sys; assert sys.version_info >= (3, 10)'
+grep -m1 MemTotal /proc/meminfo
+nproc
+df -h .
+toolchain=${RATTLE_SRC:-"${XDG_CACHE_HOME:-$HOME/.cache}/open-diagram/rattle-$revision"}
+toolchain=$(realpath -m "$toolchain")
+if [[ "$toolchain" == "$root" || "$toolchain" == "$root"/* ]]; then
+    echo "Keep the toolchain outside this repository." >&2
+    exit 2
+fi
+if [[ ! -e "$toolchain" ]]; then
+    mkdir -p "$toolchain"
+    git -C "$toolchain" init -q
+    GIT_TERMINAL_PROMPT=0 git -C "$toolchain" -c credential.helper= fetch --depth=1 \
+        https://github.com/anthropics/rattle.git "$revision"
+    git -C "$toolchain" checkout --detach FETCH_HEAD
+fi
+if [[ $(git -C "$toolchain" rev-parse HEAD) != "$revision" ]] ||
+    ! git -C "$toolchain" diff --quiet HEAD --; then
+    echo "Use a clean, trusted external checkout of anthropics/rattle at $revision" >&2
+    exit 2
+fi
+echo "Rattle $revision"
+(
+    cd "$toolchain/rattle"
+    if [[ ! -x build/rattle ]]; then
+        (cd ../antt && rustup target add x86_64-unknown-linux-musl)
+        ./bootstrap.sh
+    fi
+    printf 'hello\n' | bazel run //tests/programs/cat | cmp - <(printf 'hello\n')
+)
+python3 tests/model.py "$toolchain/rattle/build/cargo/release/antt" "$toolchain/antt/lib"
+python3 tests/syntax.py "$toolchain/rattle/build/cargo/release/antt" "$toolchain"
+if [[ ! -e .toolchain && ! -L .toolchain ]]; then
+    ln -s "$toolchain" .toolchain
+fi
+[[ $(realpath .toolchain) == "$toolchain" ]] || { echo "Check .toolchain path" >&2; exit 2; }
+bazel run //geometry:geometry.dev
+bazel run //cli:diagram.dev
+
+verify_targets() {
+    bazel build //geometry:geometry //cli:diagram
+    if [[ -s bazel-bin/cli/diagram.verdict.axioms ]]; then
+        cat bazel-bin/cli/diagram.verdict.axioms >&2
+        echo "Unexpected assumptions in verdict" >&2
+        exit 1
+    fi
+}
+verify_targets
+
+# A baseline build must succeed. Change only a comparison in a scratch
+# module. Compiler errors, resource failures and unrelated goals don't count.
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+cp -R .bazelversion .bazelrc MODULE.bazel cli geometry "$scratch/"
+ln -s "$toolchain" "$scratch/.toolchain"
+(
+    cd "$scratch"
+    sed -i 's/if g < 4294967296u64 + minimum/if g <= 4294967296u64 + minimum/' geometry/src/lib.rt
+    grep -F 'if g <= 4294967296u64 + minimum' geometry/src/lib.rt
+    if bazel build //geometry:geometry //cli:diagram >mutation.log 2>&1; then
+        echo "Unexpectedly accepted equality mutation" >&2
+        exit 1
+    fi
+    cat mutation.log
+    grep -Ei 'goal.*classify.*returns|classify-returns.*goal' mutation.log
+)
+verify_targets
+export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-"$scratch/cargo"}
+CARGO_TARGET_DIR=$(realpath -m "$CARGO_TARGET_DIR")
+(
+    cd "$root"
+    export PYTHONPATH="$root/src"
+    python3 -m unittest discover -s tests
+    python3 -m open_diagram check examples/*.py examples/*.json examples/*.mmd templates/*.json
+    git diff --check
+    cd rust
+    cargo build --locked -p open-diagram-cli
+    cargo test --workspace --all-features --locked
+    cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+    cargo fmt --all --check
+)
+python3 tests/compare.py "$CARGO_TARGET_DIR/debug/open-diagram"

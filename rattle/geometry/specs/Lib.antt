@@ -1,0 +1,58 @@
+-- Rectangles are (left, top, right, bottom). Translate *all* endpoints by
+-- the same amount. A second bias on each difference preserves its sign
+-- under natural subtraction, including when one box encloses the other.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use leb, ltb
+from std.Bool use Bool, cond, not, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+
+abbrev pub Rect : Type 0
+Rect = ℕ × ℕ × ℕ × ℕ
+abbrev pub bias : ℕ
+bias = 4294967296
+
+-- Independent specification: no horizontal or vertical separating edge,
+-- even after leaving the requested margin on that edge.
+abbrev pub crowded : Rect → Rect → ℕ → Type 0
+crowded a b m = (b.0 < a.2 + m) × (a.0 < b.2 + m) × (b.1 < a.3 + m) × (a.1 < b.3 + m)
+
+abbrev pub apart : Rect → Rect → ℕ → Type 0
+apart a b m = (a.2 + m ≤ b.0) ⊎ (b.2 + m ≤ a.0) ⊎ (a.3 + m ≤ b.1) ⊎ (b.3 + m ≤ a.1)
+
+abbrev pub inside : Rect → Rect → Type 0
+inside a b = (a.0 ≤ b.0) × (a.1 ≤ b.1) × (b.2 ≤ a.2) × (b.3 ≤ a.3)
+
+abbrev pub contains : Rect → Rect → Bool
+contains a b = leb a.0 b.0 && leb a.1 b.1 && leb b.2 a.2 && leb b.3 a.3
+
+abbrev pub larger : ℕ → ℕ → ℕ
+larger x y = cond (ltb x y) y x
+
+abbrev pub gap : Rect → Rect → ℕ
+gap a b = larger (larger (bias + b.0 - a.2) (bias + a.0 - b.2))
+                 (larger (bias + b.1 - a.3) (bias + a.1 - b.3))
+
+-- 0 OK, 1 overlap, 2 below minimum without overlap.
+abbrev pub kind : ℕ → ℕ → ℕ
+kind g m = cond (ltb g bias) 1 (cond (ltb g (bias + m)) 2 0)
+
+abbrev pub conflict : Rect → Rect → Bool
+conflict a b = ltb (gap a b) bias && not (contains a b) && not (contains b a)
+
+abbrev pub Item : Type 0
+Item = ℕ × Rect
+abbrev pub Decision : Type 0
+Decision = ℕ × ℕ × ℕ × ℕ
+
+abbrev pub against : Item → List Item → ℕ → List Decision
+against a [] m = []
+against a (b ∷ bs) m =
+    let g = gap a.1 b.1 in (a.0, b.0, g, kind g m) ∷ against a bs m
+
+abbrev pub pairs : List Item → ℕ → List Decision
+pairs [] m = []
+pairs (a ∷ rest) m = against a rest m ++ pairs rest m
+
+abbrev pub unrelated : Bool → Rect → Rect → Bool
+unrelated member a b = not member && ltb (gap a b) bias

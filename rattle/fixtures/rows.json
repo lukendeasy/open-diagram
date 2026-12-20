@@ -1,0 +1,18 @@
+{
+  "title": "Audio review",
+  "rows": [
+    [{"title": "Import"}],
+    [{"title": "Trim"}, {"title": "Mix", "tiles": ["Level", "Pan"]}],
+    [{"title": "Normalize", "width": 256}, {"title": "Balance"}],
+    [{"title": "Export", "status": "planned"}]
+  ],
+  "links": [
+    {"from": "Import", "to": "Trim"},
+    {"from": "Import", "to": "Mix"},
+    {"from": "Trim", "to": "Normalize"},
+    {"from": "Mix", "to": "Balance"},
+    {"from": "Balance", "to": "Export", "kind": "planned"},
+    {"from": "Normalize", "to": "Export"},
+    {"from": "Export", "to": "Import", "label": "Review", "lane": "right"}
+  ]
+}

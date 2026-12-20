@@ -1,0 +1,11 @@
+from Prim.Native.Nat use ℕ
+from Rattle.geometry.specs use Item, Decision
+from RattleOwnership.References use MutValue, RefValue
+from native.List use length
+from std.List use List
+
+abbrev pub row-size : Item → RefValue (List Item) → ℕ → MutValue (List Decision) → ℕ
+row-size _ rest _ _ = length rest.now
+
+abbrev pub scan-size : RefValue (List Item) → ℕ → MutValue (List Decision) → ℕ
+scan-size items _ _ = length items.now

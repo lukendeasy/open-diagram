@@ -1,0 +1,6 @@
+{
+  "title": "Audio processing",
+  "columns": [[{"title": "Mix"}], [{"title": "Encode"}]],
+  "gap": 15.75,
+  "links": [{"from": "Mix", "to": "Encode"}]
+}
