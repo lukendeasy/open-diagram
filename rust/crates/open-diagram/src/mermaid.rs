@@ -25,8 +25,28 @@ fn bad_pattern(err: &regex::Error) -> ! {
     panic!("mermaid pattern is fixed: {err}");
 }
 
+/// Hide `&`, `-` and `=` inside quotes or a node's brackets, where they are text, so a statement
+/// is not split on them. `show` puts them back.
+fn hide(stmt: &str) -> String {
+    pattern(r#""[^"]*"|\[[^\[\](){}"]*\]|\([^\[\](){}"]*\)|\{[^\[\](){}"]*\}"#)
+        .replace_all(stmt, |found: &regex::Captures<'_>| {
+            found[0]
+                .replace('&', "\u{e000}")
+                .replace('-', "\u{e001}")
+                .replace('=', "\u{e002}")
+        })
+        .into_owned()
+}
+
+fn show(text: &str) -> String {
+    text.replace('\u{e000}', "&")
+        .replace('\u{e001}', "-")
+        .replace('\u{e002}', "=")
+}
+
 fn clean(text: &str) -> String {
-    let text = text.trim();
+    let shown = show(text);
+    let text = shown.trim();
     let text = if text.len() >= 2 && text.starts_with('"') && text.ends_with('"') {
         &text[1..text.len() - 1]
     } else {
@@ -109,7 +129,8 @@ fn read_node(token: &str, line_no: usize) -> Result<NodeToken, MermaidError> {
     let id_re = pattern(r"^([A-Za-z0-9_][\w.-]*)");
     let Some(caps) = id_re.captures(token) else {
         return Err(MermaidError::new(format!(
-            "line {line_no}: cannot read node '{token}'"
+            "line {line_no}: cannot read node '{}'",
+            show(token)
         )));
     };
     let node_id = caps[1].to_owned();
@@ -133,7 +154,8 @@ fn read_node(token: &str, line_no: usize) -> Result<NodeToken, MermaidError> {
         }
     }
     Err(MermaidError::new(format!(
-        "line {line_no}: cannot read the shape of node '{token}'"
+        "line {line_no}: cannot read the shape of node '{}'",
+        show(token)
     )))
 }
 
@@ -278,6 +300,8 @@ fn read_statement(
         *header_seen = true;
         return Ok(());
     }
+    let hidden = hide(stmt);
+    let stmt = hidden.as_str();
     let word = stmt
         .split_whitespace()
         .next()
@@ -1209,6 +1233,26 @@ mod tests {
             let graph = graph(source);
             assert_eq!(texts(&graph), [("a", text_of), ("b", "b")], "{source}");
             assert_eq!(edges(&graph), [("a", "b", "flow", label)], "{source}");
+        }
+    }
+
+    #[test]
+    fn ampersands_and_arrows_inside_a_label_are_part_of_the_text() {
+        for (label, text) in [
+            ("[\"R&D\"]", "R&D"),
+            ("[Sales & Marketing]", "Sales & Marketing"),
+            ("(\"Terms & conditions\")", "Terms & conditions"),
+            ("{Pay & ship?}", "Pay & ship?"),
+            ("[\"a --> b\"]", "a --> b"),
+            ("[\"Ship -- it\"]", "Ship -- it"),
+            ("[\"x == y\"]", "x == y"),
+        ] {
+            let graph = graph(&format!("flowchart LR\n  a{label} & b --> c{label}\n"));
+            assert_eq!(texts(&graph), [("a", text), ("b", "b"), ("c", text)]);
+            assert_eq!(
+                edges(&graph),
+                [("a", "c", "flow", None), ("b", "c", "flow", None)]
+            );
         }
     }
 

@@ -295,6 +295,16 @@ class MermaidTests(unittest.TestCase):
                 self.assertEqual(g.text, {"a": text_of, "b": "b"})
                 self.assertEqual([(e[0], e[1], e[2], e[3]) for e in g.edges], [("a", "b", "flow", label)])
 
+    def test_ampersands_and_arrows_inside_a_label_are_part_of_the_text(self):
+        # `&` joins nodes and `-->` links them only outside a label.
+        for label in ('["R&D"]', '[Sales & Marketing]', '("Terms & conditions")', '{Pay & ship?}', '["a --> b"]',
+                      '["Ship -- it"]', '["x == y"]'):
+            with self.subTest(label=label):
+                g = parse(f"flowchart LR\n  a{label} & b --> c{label}\n")
+                text = label.strip('[](){}"')
+                self.assertEqual(g.text, {"a": text, "b": "b", "c": text})
+                self.assertEqual(g.edges, [("a", "c", "flow", None), ("b", "c", "flow", None)])
+
     def test_separators_after_a_quoted_label_still_split_statements_and_comments(self):
         g = parse('flowchart LR\n  a["a;b"] --> b; b --> c %% not read; x --> y\n  c -->|"x; y"| d\n')
         self.assertEqual(g.order, ["a", "b", "c", "d"])

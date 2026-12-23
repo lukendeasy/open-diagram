@@ -36,9 +36,23 @@ _LABELED = [(re.compile(r"(?<![-.=<])--\s+([^-|>][^|]*?)\s+(-->|---)"), r"\2|\1|
             (re.compile(r"-\.\s+([^.|][^|]*?)\s+\.->"), r"-.->|\1|"),
             (re.compile(r"==\s+([^=|][^|]*?)\s+==>"), r"==>|\1|")]
 
+# Text inside quotes or a node's brackets. `&`, `-` and `=` mean something only outside it, so they are swapped for
+# private-use characters while a statement is split, and put back by _show().
+_TEXT = re.compile(r'"[^"]*"|\[[^\[\](){}"]*\]|\([^\[\](){}"]*\)|\{[^\[\](){}"]*\}')
+_HIDE = str.maketrans("&-=", "\ue000\ue001\ue002")
+_SHOW = str.maketrans("\ue000\ue001\ue002", "&-=")
+
+
+def _hide(stmt: str) -> str:
+    return _TEXT.sub(lambda m: m.group().translate(_HIDE), stmt)
+
+
+def _show(text: str) -> str:
+    return text.translate(_SHOW)
+
 
 def _clean(text: str) -> str:
-    text = text.strip()
+    text = _show(text).strip()
     if len(text) >= 2 and text[0] == text[-1] == '"':
         text = text[1:-1]
     return re.sub(r"\s*<br\s*/?>\s*", " ", text).strip()
@@ -73,14 +87,14 @@ def _node(token: str, line_no: int) -> Tuple[str, Optional[str], Optional[str]]:
         cls, token = m.group(1), token[:m.start()].strip()
     m = _ID.match(token)
     if not m:
-        raise MermaidError(f"line {line_no}: cannot read node '{token}'")
+        raise MermaidError(f"line {line_no}: cannot read node '{_show(token)}'")
     node_id, rest = m.group(1), token[m.end():].strip()
     if not rest:
         return node_id, None, cls
     for open_, close in _SHAPES:
         if rest.startswith(open_) and rest.endswith(close) and len(rest) >= len(open_) + len(close):
             return node_id, _clean(rest[len(open_):len(rest) - len(close)]), cls
-    raise MermaidError(f"line {line_no}: cannot read the shape of node '{token}'")
+    raise MermaidError(f"line {line_no}: cannot read the shape of node '{_show(token)}'")
 
 
 class _Graph:
@@ -141,6 +155,7 @@ def parse(source: str) -> _Graph:
                 g.direction = (m.group(1) or "TD").upper()
                 header_seen = True
                 continue
+            stmt = _hide(stmt)
             word = stmt.split()[0].lower()
             has_edge = _EDGE.search(stmt) is not None
             if word in ("classdef", "style", "linkstyle", "click", "direction") and not has_edge:
